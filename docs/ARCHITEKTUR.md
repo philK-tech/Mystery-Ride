@@ -5,12 +5,12 @@ Alienworld ist eine prozedurale Bootsfahrt in WebGL2 ohne Bibliotheken. Alles en
 ## Bauen und testen
 
 - Quellen liegen in `source/src/`. `node source/build.mjs` hängt die Dateien in fester Reihenfolge zu einem Skript zusammen und schreibt `index.html`.
-  Reihenfolge (`FILES` in `build.mjs`): `setup, math, geometry, meshes, sdfmesh, shaders, world, renderer, boat, creatures, figures, audio, main`.
+  Reihenfolge (`FILES` in `build.mjs`): `setup, math, geometry, meshes, sdfmesh, procfig, forgefig, vault, gates, shaders, world, renderer, boat, creatures, audio, main`.
   Alle Dateien teilen sich einen gemeinsamen Gültigkeitsbereich (kein `import`/`export`). Eine Funktion aus `math.js` ist in `world.js` einfach verfügbar.
 - Binäre Daten (Boot, gebackene Figuren) bettet der Build über `__ASSET__("name")` als gzip+base64 ein, siehe `ASSETS` in `build.mjs`.
 - Öffnen: `index.html` direkt im Browser (kein Server nötig).
 - Testsprung: `index.html#t=54` startet 54 s in der Fahrt, `#t=54&s=4` zusätzlich 4 s in die nächste Szene. Der Blick rastet in den ersten Bildern sofort ein.
-- `#figs` stellt alle gebackenen Figuren vor die Startposition, `#figs&clip=roar` spielt dort einen Clip.
+- `#figs` stellt alle Verliesfiguren vor die Startposition, `#figs&clip=roar` spielt dort einen Clip.
 - Shaderfehler erscheinen in einem roten Banner.
 
 ## Welt und Koordinaten
@@ -43,29 +43,31 @@ Alienworld ist eine prozedurale Bootsfahrt in WebGL2 ohne Bibliotheken. Alles en
   - `ease(t, t0, t1)` weiche Rampe.
 - Kamera: automatischer Blick mit kurzen Blicken auf Sehenswürdigkeiten (`staticPois`), während einer Szene fest auf `sceneFocus`. Eigenes Umsehen per Ziehen.
 
-## Gebackene Figuren (figures.js)
+## Verliesfiguren aus Creature Forge (forgefig.js)
 
-Held und Monster aus „The Ninth Vigil“ (MIT), gebacken mit `source/tools/vigil-bake`. Verfügbar: `hero`, `skeleton`, `cultist`, `wraith`, `hellhound`, `boss`.
+Die sechs Figuren des Verlieses (`hero`, `skeleton`, `cultist`, `wraith`, `boss`, `hellhound`) stammen aus Creature Forge (`tools/vault-figures/` im Repository Creature-Forge) und liegen gebacken in `source/assets/forge/*.cfg` (Format CFG1, gzip). Der Build bettet sie als `cf-<name>` ein.
 
 ```js
-const f = spawnFigure('skeleton', { x, y, z, yaw, scale: 1 });  // sofort nutzbar, lädt im Hintergrund
-f.play('alert', 0.25);   // Clip, Überblendzeit in s. Nicht schleifende Clips bleiben am Ende stehen.
-f.clipDone();            // true, wenn ein nicht schleifender Clip fertig ist
-f.x = ...; f.y = ...; f.z = ...; f.yaw = ...; f.visible = false; f.tint = [r, g, b, 1];
-removeFigure(f);
+const f = spawnForgeFigure('skeleton', { x, y, z, yaw, waterZ, clip: 'idle', visible: false });  // lädt im Hintergrund
+f.play('alert', 0.25, 1.0);  // Clip, Überblendzeit in s, Tempo. Nicht schleifende Clips bleiben am Ende stehen.
+f.clipDone();                // true, wenn ein nicht schleifender Clip fertig ist
+f.lookAt = [x, y, z];        // Kopf dreht sich weich zum Ziel (null = geradeaus)
+f.x = ...; f.y = ...; f.yaw = ...; f.visible = ...; f.tint = [r, g, b, 1];
 ```
 
-- yaw 0 heißt: Figur schaut nach +z, also dem ankommenden Boot entgegen. Größen (Meter): Held 1,85, Skelett 1,87, Kultist 1,79, Wraith 2,04, Gluthund 1,05, Boss 4,26.
-- Gebackene Clips:
-  - hero: idle, attack1, attack2, attack3, heavy, death
-  - skeleton: idle, alert, look, summon, roar, death, walk
+- Dieselbe Bedienung wie `spawnProcFigure` (procfig.js): `y` ist die Höhe der Fußsohlen über dem Wasser bei `waterZ` (sonst `z`), yaw 0 schaut nach +z.
+- Größen: Held 1,85 m, Skelett 1,87 m, Beschwörerin 1,79 m, Wraith 2,04 m (schwebt, Fetzen bis zum Boden), Höllenhund 1,05 m (Ohren 1,12 m), Boss 4,26 m.
+- Clips:
+  - hero: idle, attack1, attack2, attack3, heavy, block, victory, death
+  - skeleton: idle, walk, alert, look, roar, rise, death
   - cultist: idle, summon, cast, alert
-  - wraith: idle, run, roar
+  - wraith: idle, rush, shriek
   - boss: idle, roar, attack, hit, death
-  - hellhound: idle, run, look, roar
-  Weitere Clips lassen sich in `tools/vigil-bake/bake.js` ergänzen und neu backen.
-- Die Figuren werden mit Alienworlds Licht, Nebel und Spiegelung gezeichnet (Material 40). Die Grundfarbe steckt im Vertex, `tint` färbt sie zusätzlich (z. B. grünlich im Ritual).
-- Figuren immer einmalig erzeugen (z. B. beim ersten Aufruf der Szene) und danach nur Position, Clip und `visible` ändern.
+  - hellhound: idle, look, roar, run
+- Gezeichnet wird mit eigenem Skinning-Shader (bis 64 Knochen, Umhänge und Röcke sind als Knochen mitgebacken) und `FS_OPAQUE`, Material 40: Grundfarbe im Vertex, Leuchtmaske im Alpha, `tint` färbt zusätzlich.
+- Neu backen (im Repository Creature-Forge): `node tools/vault-figures/figures/build.mjs` und `node tools/vault-figures/bake-mystery-ride.mjs <Pfad zu source/assets/forge>`, danach `node source/build.mjs`.
+- Freiraum prüfen: `node source/tools/forge-figures/check.mjs` wertet jeden Vertex aller benutzten Clips an den Plätzen aus `vault.js` gegen Wände, Gewölbe, Nische, Podest, Säulen, Boden und Boot aus und zählt Berührungen im Duell. Erwartet: „0 Verstöße.“
+- `#figs` stellt die Figuren vor die Startposition, `#procfigs` die alten prozeduralen Figuren aus `procfig.js`.
 
 ## Ton (audio.js)
 

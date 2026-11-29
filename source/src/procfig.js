@@ -1269,7 +1269,8 @@ function vaultClearanceReport() {
   for (let tc = 0; tc < testCases.length; tc++) {
     const item = testCases[tc];
     const fig = item.fig;
-    if (!fig) continue;
+    // nur prozedurale Figuren (die Creature-Forge-Figuren haben keine Grundkörper zum Prüfen)
+    if (!fig || !fig._spec) continue;
 
     // Zustand sichern
     const saved = { x: fig.x, y: fig.y, z: fig.z, yaw: fig.yaw, clip: fig.clip, time: fig._clipTime, fade: fig._fadeRem };

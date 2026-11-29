@@ -22,11 +22,13 @@ function toggleRun() {
   state.lastFrame = performance.now();
 }
 
-// Testhilfe: #figs stellt alle prozeduralen Figuren nebeneinander vor die Startposition, #figs&clip=roar spielt einen Clip
+// Testhilfe: #figs stellt alle Verliesfiguren (Creature Forge) nebeneinander vor die Startposition, #figs&clip=roar spielt einen Clip;
+// #procfigs zeigt die alten prozeduralen Figuren
 if (/figs/.test(location.hash)) {
   const clip = (/clip=(\w+)/.exec(location.hash) || [0, "idle"])[1];
   ["hero", "skeleton", "cultist", "wraith", "hellhound", "boss"].forEach((n, i) => {
-    const f = spawnProcFigure(n, { x: riverCenterX(-12) + (i - 2.5) * 2.4, y: 0.0, z: -12 - (n === "boss" ? 2 : 0), yaw: 0 });
+    const spawn = /procfigs/.test(location.hash) ? spawnProcFigure : spawnForgeFigure;
+    const f = spawn(n, { x: riverCenterX(-12) + (i - 2.5) * 2.4, y: 0.0, z: -12 - (n === "boss" ? 2 : 0), yaw: 0, clip });
     f.play(clip, 0);
   });
 }
@@ -239,7 +241,9 @@ function drawScene(pass) {
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
   }
   gl.uniform4f(u.uAnim, 0, 0, 0, 0);
-  // gebackene Figuren (figures.js) mit eigenem Skinning-Shader
+  // Verliesfiguren aus Creature Forge (forgefig.js) mit eigenem Skinning-Shader
+  drawForgeFigures(pass, vp, cam);
+  gl.useProgram(progOpaque.prog);
   if (boat.mesh && boat.tex) {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, boat.tex);
@@ -444,6 +448,7 @@ function render(now) {
   updateCreatures(zCur, t, scene.idx, scene.t, camEye);
   gatherPointLights(camEye, t);
   updateProcFigures(dt, camEye);
+  updateForgeFigures(dt, camEye);
   updateAudio(camZone, sceneGrowl);
 
   // Blick: sanftes Umherschauen, dazu Hinwenden zu Tieren und Sehenswürdigkeiten
