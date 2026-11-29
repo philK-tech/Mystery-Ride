@@ -160,6 +160,7 @@ function drawScene(pass) {
   gl.uniform1f(u.uClip, pass.reflect ? 1.0 : 0.0);
   gl.uniform2f(u.uScreen, canvas.width, canvas.height);
   gl.uniform1i(u.uReflTex, 0);
+  gl.uniform1i(u.uNoise, 3);   // Rauschtextur des Geländes (renderer.js)
   const setModel = (mat, tint, instanced) => {
     gl.uniformMatrix4fv(u.uModel, false, mat);
     gl.uniform4fv(u.uTint, tint);

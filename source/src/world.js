@@ -19,7 +19,7 @@ const VAULT_TORCHES = [];
 // Lichtung des Wolfs (halblinks) und sein Versteck im Wald dahinter
 function wolfSpot(sc) {
   const x = riverCenterX(sc.z) + sc.side * (riverHalfWidth(sc.z) + 4.0);
-  return { x, z: sc.z, y: terrainHeight(x, sc.z) + 0.6 }; // y: Oberkante des Felsvorsprungs
+  return { x, z: sc.z, y: groundY(x, sc.z) + 0.6 }; // y: Oberkante des Felsvorsprungs
 }
 function wolfDen(sc) {
   const z = sc.z - 5.0;
@@ -94,7 +94,7 @@ function buildWorld() {
     const bank = dMin + Math.pow(hash2(i, salt + 1.1), bias) * (dMax - dMin);
     const x = riverCenterX(z) + side * (hw + bank);
     // reach: waagrechter Abstand zur Fahrrinne des Boots
-    return { x, z, y: terrainHeight(x, z), side, bank, reach: hw + bank - 2.2 };
+    return { x, z, y: groundY(x, z), side, bank, reach: hw + bank - 2.2 };
   }
   const CYAN = [0.10, 0.85, 1.0, 1], BLUE = [0.15, 0.45, 1.0, 1], VIOLET = [0.75, 0.28, 1.0, 1], MAGENTA = [1.0, 0.3, 0.8, 1];
   const rot = (i, salt) => hash2(i, salt) * Math.PI * 2;
@@ -110,7 +110,7 @@ function buildWorld() {
     const up = MOON_A;
     let rx = [up[1], -up[0], 0]; const rl = Math.hypot(rx[0], rx[1]) || 1; rx = [rx[0] / rl, rx[1] / rl, 0];
     const fz = [rx[1] * up[2], -rx[0] * up[2], rx[0] * up[1] - rx[1] * up[0]];
-    const sy = 1.0 + sx * 0.25, y = terrainHeight(x, z);
+    const sy = 1.0 + sx * 0.25, y = groundY(x, z);
     const model = new Float32Array([rx[0] * sx, rx[1] * sx, rx[2] * sx, 0, up[0] * sy, up[1] * sy, up[2] * sy, 0, fz[0] * sx, fz[1] * sx, fz[2] * sx, 0, x, y, z, 1]);
     lightShafts.push({ model, z, color: [0.55, 0.65, 0.85, intensity] });
   };
@@ -132,7 +132,7 @@ function buildWorld() {
     for (const off of [-5.5, 5.0]) {
       const z = fz + off, s = 3.2;
       const x = riverCenterX(z) + side * (riverHalfWidth(z) + 1.5 + s * 1.1);
-      pushInst("rocks", [x, terrainHeight(x, z) - 0.5, z], off, 0, 0, [s, s * 1.5, s], [0.8, 0.85, 0.95, 1]);
+      pushInst("rocks", [x, groundY(x, z) - 0.5, z], off, 0, 0, [s, s * 1.5, s], [0.8, 0.85, 0.95, 1]);
     }
   }
   // das Schloss auf einem schroffen Felsen
@@ -174,7 +174,7 @@ function buildWorld() {
     const sp = wolfSpot(SCENES[0]);
     pushInst("rocks", [sp.x, sp.y - 0.75, sp.z], 0.4, 0, 0, [2.6, 0.75, 2.3], [0.75, 0.78, 0.85, 1]);
     const lx = sp.x - SCENES[0].side * 2.2;
-    pushInst("logs", [lx, terrainHeight(lx, sp.z + 0.5) - 0.05, sp.z + 0.5], Math.PI * 0.5 + 0.15, 0, 0, [7.0, 8.5, 7.0], DARK);
+    pushInst("logs", [lx, groundY(lx, sp.z + 0.5) - 0.05, sp.z + 0.5], Math.PI * 0.5 + 0.15, 0, 0, [7.0, 8.5, 7.0], DARK);
   }
   // moosige Steine am Ufer, wenige
   for (let i = 0; i < 18; i++) {
@@ -187,7 +187,7 @@ function buildWorld() {
   // zwei Laternen
   [[-18, 1]].forEach(([z, side]) => {
     const x = riverCenterX(z) + side * (riverHalfWidth(z) + 1.3);
-    pushInst("lanterns", [x, terrainHeight(x, z) - 0.05, z], side > 0 ? Math.PI : 0, 0, 0, [2.3, 2.3, 2.3], [1, 1, 1, 1]);
+    pushInst("lanterns", [x, groundY(x, z) - 0.05, z], side > 0 ? Math.PI : 0, 0, 0, [2.3, 2.3, 2.3], [1, 1, 1, 1]);
   });
   // schwache Lichtstrahlen durch den Nebel, ein kräftigerer hinter der Lichtung des Wolfs
   // sparsam: ein schwacher Lichtkegel am Anfang, ein etwas deutlicherer hinter der Lichtung des Wolfs
@@ -278,7 +278,7 @@ function buildWorld() {
   // Torbögen aus Pilzstämmen, unter denen die Fahrt hindurchführt
   [-276, -324, -372].forEach((z, i) => {
     const hw = riverHalfWidth(z) + 2.5;
-    pushInst("mushroomArches", [riverCenterX(z), terrainHeight(riverCenterX(z) + hw, z) - 0.3, z], -Math.atan(riverSlopeX(z)), 0, 0,
+    pushInst("mushroomArches", [riverCenterX(z), groundY(riverCenterX(z) + hw, z) - 0.3, z], -Math.atan(riverSlopeX(z)), 0, 0,
       [hw, 9.5 + i, hw * 0.9], i === 1 ? VIOLET : CYAN);
   });
   // leuchtendes Schilf und Blütenkelche am Wasser, kleine Pilze

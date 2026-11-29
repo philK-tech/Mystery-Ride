@@ -115,21 +115,49 @@ function terrainHeight(x, z) {
   const ax = Math.abs(x - cx);
   const d = Math.max(0.0, ax - hw);
   zoneWeights(z, _tw);
-  const riverDip = -1.35 * (1.0 - smoothstep(0.0, hw * 1.12, ax));
   const lip = 0.7 * smoothstep(0.0, 3.0, d);
   const amp = _tw[0] * 3.0 + _tw[1] * 1.4 + _tw[2] * 4.0;
   let roll = (pnoise(x, z, 0.022, 3) - 0.42) * amp * smoothstep(3.0, 22.0, d);
   // Nebeltal: weiche Geländestufen
   const step = Math.floor(roll / 1.6) * 1.6;
   roll = lerp(roll, step + smoothstep(0.0, 1.6, roll - step) * 1.6, _tw[0] * 0.8);
-  const far = smoothstep(80.0, 170.0, d) * (6.0 + 16.0 * pnoise(x, z, 0.012, 2));
+  // ferne Hänge mit Graten (scharfe Kämme, weiche Täler) statt weicher Hügel, wie bei "Atlantis"
+  const far = smoothstep(80.0, 170.0, d) * (5.0 + 24.0 * pridge(x, z, 0.0085, 5));
   const fine = (pnoise(x, z, 0.16, 2) - 0.5) * 0.35 * smoothstep(0.5, 4.0, d);
   // Hügelkamm links in der offenen Ebene, auf dem die Herde zieht
   const ridgeC = x < cx ? _tw[2] * 10.0 * Math.exp(-Math.pow((ax - HERD_RIDGE) / 16.0, 2.0)) : 0.0;
   // im Verlies liegt der Fluss tiefer: ein Graben nur so breit wie der Tunnel (die Mauern verdecken ihn)
   const wy = riverWaterY(z);
   const trench = wy < 0.0 ? wy * (1.0 - smoothstep(hw + 2.0, hw + 4.5, ax)) : 0.0;
-  return riverDip + lip + Math.max(roll, -0.3) + far + fine + ridgeC + trench;
+  // Flusstal als Querschnitt: Bett, Böschung, flacher Ufersaum mit wandernder Kante, dann das Gelände
+  return riverValley(ax, hw, lip + Math.max(roll, -0.3) + far + fine + ridgeC, pnoise(x, z, 0.07, 1)) + trench;
+}
+// Gratrauschen (Entwurf von Gemini nach "Atlantis"): scharfe Kämme, weiche Täler, etwa 0..1
+function ridge2(x, y, octaves) {
+  let sum = 0.0, amp = 0.5, norm = 0.0, weight = 1.0, freq = 1.0;
+  for (let i = 0; i < octaves; i++) {
+    let s = 1.0 - Math.abs(2.0 * vnoise2(x * freq, y * freq) - 1.0);
+    s = s * s * weight;
+    weight = clamp01(s * 2.0);
+    sum += s * amp; norm += amp; amp *= 0.5; freq *= 2.03;
+  }
+  return norm > 0.0 ? sum / norm : 0.0;
+}
+// Gratrauschen, das sich wie pnoise über die Schleifenlänge wiederholt
+function pridge(x, z, scale, octaves) {
+  z = wrapZ(z);
+  const s = -z / LOOP_LENGTH;
+  return lerp(ridge2(x * scale, z * scale, octaves), ridge2(x * scale, (z + LOOP_LENGTH) * scale, octaves), s);
+}
+// Querschnitt des Flusstals (Entwurf von Gemini). d Abstand von der Flussmitte, hw halbe Breite, h Gelände ohne Fluss,
+// n Rauschen 0..1. Bett -1,35 m bis 0,7 hw, Böschung bis hw + 1,5 m, Ufersaum 0,2 bis 0,7 m hoch bis hw + 3 bis 6 m,
+// dann weicher Übergang ins Gelände; liegt das Gelände tiefer, ein Damm von 0,3 m
+function riverValley(d, hw, h, n) {
+  const stripH = 0.2 + 0.5 * n, stripOuter = hw + 3.0 + 3.0 * n, blendOuter = stripOuter + 14.0;
+  // Böschung flach auslaufend (steil wie eine Kanalmauer wirkte sie künstlich); das Wasser trifft sie weiter bei etwa hw
+  if (d <= stripOuter) return -1.35 + (stripH + 1.35) * smoothstep(0.7 * hw, hw + 1.5, d);
+  const target = h < stripH ? stripH + 0.3 : h;
+  return stripH + (target - stripH) * smoothstep(stripOuter, blendOuter, d);
 }
 
 // Mat4 helpers (column-major)

@@ -1,26 +1,35 @@
 // meshes.js: Prozedurale Meshes (Terrain, Felsen, Wasserfälle, Pflanzen, Quallen ...)
 // --- Procedural Meshes ---
+// Höhenraster des Geländes, wie es gezeichnet wird (groundY liest daraus; sonst die Formel terrainHeight)
+let terrainGrid = null;
 function buildValleyTerrainMesh() {
   const b = createGeometryBuilder();
   const segX = 160;
   const segZ = Math.round(LOOP_LENGTH);
   const spanX = 220.0;
+  const row = segX + 1;
+  const H = new Float32Array((segZ + 1) * row), X = new Float32Array((segZ + 1) * row), D = new Float32Array((segZ + 1) * row);
+  const CX = new Float32Array(segZ + 1), HW = new Float32Array(segZ + 1);
+  // Spalten nahe am Fluss dichter, weit draußen gröber
+  const colX = (ix) => { const u = (ix / segX) * 2.0 - 1.0; return Math.sign(u) * Math.pow(Math.abs(u), 2.0) * spanX; };
   for (let iz = 0; iz <= segZ; iz++) {
     const z = -(iz / segZ) * LOOP_LENGTH;
-    const cx = riverCenterX(z);
-    const hw = riverHalfWidth(z);
+    const cx = riverCenterX(z), hw = riverHalfWidth(z);
+    CX[iz] = cx; HW[iz] = hw;
     for (let ix = 0; ix <= segX; ix++) {
-      // Spalten nahe am Fluss dichter, weit draußen gröber
-      const u = (ix / segX) * 2.0 - 1.0;
-      const localX = Math.sign(u) * Math.pow(Math.abs(u), 2.0) * spanX;
-      const x = cx + localX;
-      const y = terrainHeight(x, z);
-      const distFromRiver = Math.max(0.0, Math.abs(localX) - hw);
-      const emMask = smoothstep(0.2, 1.6, distFromRiver) * (1.0 - smoothstep(14.0, 30.0, distFromRiver));
-      b.pushVertex(x, y, z, 0, 1, 0, x * 0.18, z * 0.18, 0.85, emMask, 0.0, 0);
+      const lx = colX(ix), x = cx + lx, k = iz * row + ix;
+      X[k] = x; H[k] = terrainHeight(x, z); D[k] = Math.max(0.0, Math.abs(lx) - hw);
     }
   }
-  const row = segX + 1;
+  for (let iz = 0; iz <= segZ; iz++) {
+    const z = -(iz / segZ) * LOOP_LENGTH;
+    for (let ix = 0; ix <= segX; ix++) {
+      const k = iz * row + ix, d = D[k];
+      const emMask = smoothstep(0.2, 1.6, d) * (1.0 - smoothstep(14.0, 30.0, d));
+      // uv und extra.z tragen Geländewerte für den Shader (GLSL_TERRAIN): uv.x Steilheit, uv.y Mulde/Kamm, extra.z Flussnähe
+      b.pushVertex(X[k], H[k], z, 0, 1, 0, 0, 0, 0.85, emMask, 1.0 - smoothstep(0.0, 12.0, d), 0);
+    }
+  }
   for (let iz = 0; iz < segZ; iz++) {
     for (let ix = 0; ix < segX; ix++) {
       const a = iz * row + ix;
@@ -28,7 +37,48 @@ function buildValleyTerrainMesh() {
     }
   }
   b.computeSmoothNormals();
+  // Steilheit aus den Normalen, zweimal 3 x 3 geglättet (sonst zeichnet sich das Gitter an steilen Stellen ab)
+  const n = (segZ + 1) * row;
+  let S = new Float32Array(n), S2 = new Float32Array(n);
+  for (let k = 0; k < n; k++) S[k] = 1.0 - Math.abs(b.normals[k * 3 + 1]);
+  const at = (iz, ix) => Math.min(segZ, Math.max(0, iz)) * row + Math.min(segX, Math.max(0, ix));
+  for (let pass = 0; pass < 2; pass++) {
+    for (let iz = 0; iz <= segZ; iz++) for (let ix = 0; ix <= segX; ix++) {
+      let s = 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) s += S[at(iz + dz, ix + dx)];
+      S2[iz * row + ix] = s / 9;
+    }
+    [S, S2] = [S2, S];
+  }
+  // Mulde oder Kamm: Krümmung in Metern (Zeilen 1 m auseinander, Spalten ungleichmäßig), -1 Mulde .. +1 Kamm
+  for (let iz = 0; iz <= segZ; iz++) for (let ix = 0; ix <= segX; ix++) {
+    const k = iz * row + ix, h = H[k];
+    const hzz = (H[at(iz - 3, ix)] + H[at(iz + 3, ix)] - 2.0 * h) / 9.0;
+    const i0 = at(iz, ix - 2), i1 = at(iz, ix + 2), d0 = Math.max(0.5, X[k] - X[i0]), d1 = Math.max(0.5, X[i1] - X[k]);
+    const hxx = 2.0 * ((H[i1] - h) / d1 - (h - H[i0]) / d0) / (d0 + d1);
+    b.uvs[k * 2] = Math.min(1.0, S[k] * 1.25);
+    b.uvs[k * 2 + 1] = Math.max(-1.0, Math.min(1.0, -(hxx + hzz) * 4.0));
+  }
+  terrainGrid = { segX, segZ, row, spanX, H, CX };
   return b;
+}
+
+// Höhe des gezeichneten Geländes an (x, z): zwischen den Gitterpunkten weicht die Formel bis zu einem Meter ab,
+// deshalb stehen Bäume, Steine und Figuren auf dieser Höhe (wie bei "Atlantis")
+function groundY(x, z) {
+  const g = terrainGrid;
+  if (!g) return terrainHeight(x, z);
+  const fz = (-wrapZ(z) / LOOP_LENGTH) * g.segZ;
+  const iz = Math.min(g.segZ - 1, Math.max(0, Math.floor(fz))), tz = Math.min(1, Math.max(0, fz - iz));
+  const rowH = (r) => {
+    const lx = x - g.CX[r], u = Math.sign(lx) * Math.sqrt(Math.min(1.0, Math.abs(lx) / g.spanX));
+    if (Math.abs(lx) >= g.spanX) return null;
+    const fx = (u + 1.0) * 0.5 * g.segX, ix = Math.min(g.segX - 1, Math.floor(fx)), tx = fx - ix;
+    return g.H[r * g.row + ix] * (1 - tx) + g.H[r * g.row + ix + 1] * tx;
+  };
+  const h0 = rowH(iz), h1 = rowH(iz + 1);
+  if (h0 === null || h1 === null) return terrainHeight(x, z);
+  return h0 * (1 - tz) + h1 * tz;
 }
 
 function buildWaterSurfaceMesh() {

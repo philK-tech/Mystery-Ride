@@ -451,6 +451,199 @@ void main() {
   gl_Position = uViewProj * vec4(vWorldPos, 1.0);
 }`;
 
+const GLSL_NOISE_BAKE = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+
+float hash21(vec2 p, float period) {
+  vec2 ip = mod(p, period);
+  ip = mod(ip + period, period);
+  vec3 p3 = fract(vec3(ip.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+vec2 hash22(vec2 p, float period) {
+  vec2 ip = mod(p, period);
+  ip = mod(ip + period, period);
+  vec3 p3 = fract(vec3(ip.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+float vnoiseTile(vec2 uv, float period) {
+  vec2 p = uv * period;
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i, period);
+  float b = hash21(i + vec2(1.0, 0.0), period);
+  float c = hash21(i + vec2(0.0, 1.0), period);
+  float d = hash21(i + vec2(1.0, 1.0), period);
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+float fbmTile(vec2 uv, float basePeriod, int octaves) {
+  float val = 0.0, amp = 0.5, norm = 0.0, period = basePeriod;
+  for (int i = 0; i < octaves; i++) {
+    val += amp * vnoiseTile(uv, period);
+    norm += amp; amp *= 0.5; period *= 2.0;
+  }
+  return val / norm;
+}
+float ridgeTile(vec2 uv, float basePeriod, int octaves) {
+  float val = 0.0, amp = 0.5, norm = 0.0, weight = 1.0, period = basePeriod;
+  for (int i = 0; i < octaves; i++) {
+    float n = vnoiseTile(uv, period);
+    float s = 1.0 - abs(2.0 * n - 1.0);
+    s = s * s * weight;
+    weight = clamp(s * 2.0, 0.0, 1.0);
+    val += s * amp; norm += amp; amp *= 0.5; period *= 2.0;
+  }
+  return val / norm;
+}
+float cellF2MinusF1Tile(vec2 uv, float period) {
+  vec2 p = uv * period;
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  float f1 = 8.0, f2 = 8.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 nb = vec2(float(x), float(y));
+      vec2 diff = nb + hash22(i + nb, period) - f;
+      float d = length(diff);
+      if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) { f2 = d; }
+    }
+  }
+  return clamp(f2 - f1, 0.0, 1.0);
+}
+void main() {
+  fragColor = vec4(fbmTile(vUv, 4.0, 6), cellF2MinusF1Tile(vUv, 12.0), ridgeTile(vUv, 6.0, 5), fbmTile(vUv, 64.0, 3));
+}
+`;
+
+// Geländematerial nach dem Vorbild von "Atlantis" (MIT, Noniv): Entwurf von Gemini, eingebaut von Claude.
+// Rauschen kommt aus einer beim Laden gebackenen, kachelnden Textur (GLSL_NOISE_BAKE): r weich, g Zellen, b Grate, a Körnung.
+const GLSL_TERRAIN = `
+uniform sampler2D uNoise;
+vec4 nz(vec2 p, float s) { return texture(uNoise, p * s); }
+// zweiseitig statt dreiplanar (spart einen Zugriff): Draufsicht und die steilere der beiden Seitenansichten
+vec4 nzTri(vec3 p, vec3 N, float s) {
+  vec3 a = abs(N);
+  vec4 side = a.x > a.z ? texture(uNoise, p.zy * s) : texture(uNoise, p.xy * s);
+  vec4 top = texture(uNoise, p.xz * s);
+  return mix(side, top, smoothstep(0.45, 0.8, a.y));
+}
+
+struct TerrainOut { vec3 base; vec3 albA; vec3 albC; vec3 emissive; float wet; float rough; vec3 nBend; };
+
+float tm_fade(float fw, float scale) { return 1.0 - smoothstep(scale * 0.125, scale * 0.25, fw); }
+vec4 tm_detail(vec4 raw, vec4 avg, vec4 fade) { return mix(avg, raw, fade); }
+
+// p Weltposition, steep 0..1 (geglättet), river 1 am Wasser .. 0 ab 12 m, curv -1 Mulde .. +1 Kamm,
+// fw Meter pro Pixel, zw Zonengewichte, glowMask Leuchten am Fluss, t Zeit
+TerrainOut terrainMat(vec3 p, vec3 N, float steep, float river, float curv, float fw, vec3 zw, float glowMask, float t) {
+  TerrainOut o;
+  vec4 nLarge = nz(p.xz, 0.0125);
+  vec4 nMed = nz(p.xz, 0.05);
+  vec4 nFine = nz(p.xz, 0.25);
+  vec4 tLarge = nzTri(p, N, 0.0125);
+  vec4 tMed = nzTri(p, N, 0.05);
+  vec4 tFine = nzTri(p, N, 0.25);
+
+  // in der Ferne statt Details ihr Mittelwert (kein Flimmern)
+  vec4 avg = vec4(0.50, 0.36, 0.42, 0.50);
+  vec4 fLarge = vec4(tm_fade(fw, 20.0), tm_fade(fw, 6.67), tm_fade(fw, 13.33), tm_fade(fw, 1.25));
+  vec4 fMed = vec4(tm_fade(fw, 5.0), tm_fade(fw, 1.67), tm_fade(fw, 3.33), tm_fade(fw, 0.31));
+  vec4 fFine = vec4(tm_fade(fw, 1.0), tm_fade(fw, 0.33), tm_fade(fw, 0.67), tm_fade(fw, 0.08));
+  nLarge = tm_detail(nLarge, avg, fLarge); nMed = tm_detail(nMed, avg, fMed); nFine = tm_detail(nFine, avg, fFine);
+  tLarge = tm_detail(tLarge, avg, fLarge); tMed = tm_detail(tMed, avg, fMed); tFine = tm_detail(tFine, avg, fFine);
+
+  // Fels mit ausgefranstem Rand (20 m, 5 m, 1 m), nie ein weicher Verlauf
+  float edgeNoise = (tLarge.r - 0.5) * 0.26 + (tMed.r - 0.5) * 0.16 + (tFine.r - 0.5) * 0.08;
+  float rockEdge = steep + edgeNoise;
+  float rockMask = smoothstep(0.46, 0.53, rockEdge);
+  float strataCoord = p.y * 1.15 + (tLarge.r - 0.5) * 2.4 + (tMed.b - 0.5) * 0.65;
+  float strataWave = sin(strataCoord * 6.2831853);
+  float strataBand = smoothstep(-0.35, 0.55, strataWave) * tm_fade(fw, 1.8);
+  float darkStreak = smoothstep(0.60, 0.85, tMed.b) * smoothstep(0.0, 0.45, -strataWave) * tm_fade(fw, 2.5);
+  float rockGrain = 0.72 + 0.38 * tFine.a + 0.22 * tMed.b;
+  float bandShade = mix(0.84, 1.14, strataBand) * (1.0 - 0.36 * darkStreak);
+  vec3 rockB = vec3(0.014, 0.019, 0.030) * rockGrain * bandShade;
+  vec3 rockA = mix(vec3(0.068, 0.074, 0.084), vec3(0.115, 0.122, 0.132), strataBand) * rockGrain * (1.0 - 0.35 * darkStreak);
+  vec3 rockC = mix(vec3(0.240, 0.225, 0.195), vec3(0.390, 0.370, 0.325), strataBand) * rockGrain * (1.0 - 0.30 * darkStreak);
+
+  // Geröll knapp unterhalb der Felsgrenze
+  float screeBand = smoothstep(0.30, 0.43, rockEdge) * (1.0 - rockMask);
+  float cobble = mix(0.68, 1.24, smoothstep(0.08, 0.52, tMed.g)) * (0.85 + 0.30 * tFine.a);
+  vec3 screeB = vec3(0.022, 0.027, 0.036) * cobble;
+  vec3 screeA = vec3(0.105, 0.112, 0.118) * cobble;
+  vec3 screeC = vec3(0.235, 0.215, 0.180) * cobble;
+
+  // Gras und Moos: satter in Mulden und am Fluss, trockener auf Kämmen
+  float hollow = clamp(-curv, 0.0, 1.0);
+  float crest = clamp(curv, 0.0, 1.0);
+  float lushness = clamp(0.45 + 0.38 * hollow + 0.32 * river - 0.42 * crest, 0.0, 1.0);
+  vec3 mossB = mix(vec3(0.011, 0.024, 0.022), vec3(0.018, 0.052, 0.038), lushness) * (0.75 + 0.50 * nMed.r);
+  float tuftsA = smoothstep(0.42, 0.72, nFine.r + (nMed.r - 0.5) * 0.35);
+  vec3 mossBaseA = mix(vec3(0.062, 0.072, 0.048), vec3(0.048, 0.088, 0.054), lushness);
+  vec3 tuftColA = mix(vec3(0.118, 0.112, 0.072), vec3(0.095, 0.125, 0.068), lushness);
+  vec3 grassA = mix(mossBaseA, tuftColA, tuftsA) * (0.78 + 0.44 * nMed.a);
+  float windPhase = dot(p.xz, vec2(0.12, 0.07)) - t * 1.4 + nLarge.r * 4.0;
+  float windWave = mix(1.0, 0.82 + 0.18 * sin(windPhase), tm_fade(fw, 4.0));
+  float dryGold = clamp(0.35 + 0.45 * crest - 0.35 * lushness + (nMed.r - 0.5) * 0.45, 0.0, 1.0);
+  vec3 grassC = mix(vec3(0.115, 0.275, 0.055), vec3(0.340, 0.315, 0.105), smoothstep(0.25, 0.78, dryGold)) * (0.80 + 0.40 * nFine.r) * windWave;
+
+  // Ufer: Kies und nasser Stein
+  float flatMask = (1.0 - rockMask) * (1.0 - screeBand);
+  // schmaler, fleckiger Kiessaum direkt am Wasser (breit und gleichmäßig wirkte er wie ein Gehweg)
+  float gravelNoise = (nMed.r - 0.5) * 0.45 + (nLarge.r - 0.5) * 0.35 + (nFine.g - 0.36) * 0.12;
+  float gravelMask = smoothstep(0.80, 0.90, river + gravelNoise) * (1.0 - smoothstep(0.12, 0.42, p.y + (nMed.r - 0.5) * 0.45)) * flatMask;
+  float pebble = mix(0.70, 1.25, smoothstep(0.06, 0.50, nFine.g)) * (0.85 + 0.30 * nFine.a);
+  vec3 colB = mix(mossB, vec3(0.020, 0.025, 0.032) * pebble, gravelMask);
+  vec3 colA = mix(grassA, vec3(0.095, 0.100, 0.104) * pebble, gravelMask);
+  vec3 colC = mix(grassC, vec3(0.215, 0.200, 0.170) * pebble, gravelMask);
+  colB = mix(colB, screeB, screeBand); colA = mix(colA, screeA, screeBand); colC = mix(colC, screeC, screeBand);
+  colB = mix(colB, rockB, rockMask); colA = mix(colA, rockA, rockMask); colC = mix(colC, rockC, rockMask);
+  float waterLine = 1.0 - smoothstep(-0.05, 0.22, p.y - (nFine.r - 0.5) * 0.12);   // nur ein schmaler nasser Saum
+  float wetStone = clamp(waterLine * smoothstep(0.55, 0.85, river), 0.0, 1.0);
+  float splashWet = (1.0 - smoothstep(-0.10, 0.30, p.y)) * smoothstep(0.45, 0.80, river);
+  float sg = 0.80 + 0.40 * nFine.a;
+  colB = mix(colB, vec3(0.010, 0.013, 0.019) * sg, wetStone);
+  colA = mix(colA, vec3(0.052, 0.056, 0.062) * sg, wetStone);
+  colC = mix(colC, vec3(0.135, 0.130, 0.120) * sg, wetStone);
+  o.wet = clamp(max(splashWet, wetStone) + darkStreak * rockMask * 0.45, 0.0, 1.0);
+  o.base = colB * (1.0 - o.wet * 0.25);
+  o.albA = colA * (1.0 - o.wet * 0.42);
+  o.albC = colC * (1.0 - o.wet * 0.45);
+  float baseRough = mix(mix(0.92, 0.78, rockMask), 0.86, screeBand + gravelMask * 0.5);
+  o.rough = clamp(mix(baseRough, 0.16, o.wet), 0.12, 0.98);
+
+  // Leuchten: Moospunkte in Zone A und B, Flechten auf Fels, nichts in Zone C
+  float nightWeight = clamp(zw.y + zw.x * 0.65, 0.0, 1.0) * (1.0 - smoothstep(0.15, 0.65, zw.z));
+  float mossLiving = flatMask * (1.0 - gravelMask) * (1.0 - wetStone) * smoothstep(-0.05, 0.25, p.y);
+  float patchMask = smoothstep(0.36, 0.68, nLarge.r * 0.65 + nMed.r * 0.35);
+  vec2 d1 = dotField(p.xz * 2.4, 0.16, 0.45);
+  vec2 d2 = dotField(p.xz * 7.0 + 3.0, 0.20, 0.35);
+  float mossDots = (d1.x * 1.2 * tm_fade(fw, 0.42) + d2.x * 0.7 * tm_fade(fw, 0.15)) * patchMask * mossLiving * (0.25 + glowMask);
+  vec2 dL = dotField(p.xz * 1.8 + p.y * 1.3, 0.12, 0.18);
+  float lichen = dL.x * 0.55 * tm_fade(fw, 0.55) * rockMask * smoothstep(0.45, 0.80, tLarge.r) * (0.15 + 0.55 * glowMask);
+  o.emissive = (bioColor(d1.y) * mossDots * 1.6 + vec3(0.0, 0.05, 0.06) * patchMask * mossLiving * glowMask * 0.6 + bioColor(dL.y) * lichen) * nightWeight;
+
+  // Relief: Neigung der Normale aus dem Höhenverlauf der Textur
+  vec4 gx = nz(p.xz + vec2(0.18, 0.0), 0.25);
+  vec4 gz = nz(p.xz + vec2(0.0, 0.18), 0.25);
+  float hard = max(rockMask, screeBand);
+  float h0 = mix(nFine.a, tFine.b * 0.7 + tFine.g * 0.3, hard);
+  float hx = mix(gx.a, gx.b * 0.7 + gx.g * 0.3, hard);
+  float hz = mix(gz.a, gz.b * 0.7 + gz.g * 0.3, hard);
+  float bumpAmp = mix(0.14, 0.32, max(rockMask, screeBand + gravelMask * 0.5)) * tm_fade(fw, 0.35) * (1.0 - o.wet * 0.6);
+  vec3 bend = vec3(h0 - hx, 0.0, h0 - hz) * (bumpAmp / 0.18);
+  bend -= N * dot(bend, N);
+  float bl = length(bend);
+  o.nBend = bl > 0.4 ? bend * (0.4 / bl) : bend;
+  return o;
+}
+`;
+
 const FS_OPAQUE = `#version 300 es
 precision highp float;
 
@@ -478,7 +671,7 @@ uniform vec4 uBoat;      // x, z, Kurswinkel, 1 = Boot vorhanden
 uniform vec4 uPL[16];
 uniform vec2 uBoatScale; // Skalierung des Bootsmodells in x und z
 uniform vec2 uScreen;
-` + GLSL_COMMON + `
+` + GLSL_COMMON + GLSL_TERRAIN + `
 
 void main() {
   int matId = int(vMatId + 0.5);
@@ -576,26 +769,10 @@ void main() {
   float wet = 0.0;
 
   if (matId == 0) {
-    // Waldboden: Moos mit Leuchtpunkten, nasser Fels am Wasser
-    float moss = smoothstep(0.25, 0.75, N.y) * smoothstep(-0.4, 0.2, lp.y);
-    vec3 rock = vec3(0.012, 0.016, 0.026) * (0.6 + 0.8 * fine);
-    vec3 mossCol = mix(vec3(0.010, 0.030, 0.026), vec3(0.020, 0.055, 0.040), tex);
-    base = mix(rock, mossCol, moss);
-    wet = 1.0 - smoothstep(-0.2, 0.6, lp.y);
-    float patchM = smoothstep(0.38, 0.68, fbm(lp.xz * 0.22 + 7.0));
-    vec2 d1 = dotField(lp.xz * 2.4, 0.16, 0.45);
-    vec2 d2 = dotField(lp.xz * 7.0 + 3.0, 0.2, 0.35);
-    float dots = (d1.x * 1.2 + d2.x * 0.7) * patchM * moss * (0.25 + glowMask);
-    emissive += bioColor(d1.y) * dots * 1.6;
-    // flächiges Moosleuchten unter dichten Stellen
-    emissive += vec3(0.0, 0.05, 0.06) * patchM * moss * glowMask * 0.6;
-    float tufts = fbm(lp.xz * 0.9 + 4.0);
-    albA = mix(vec3(0.12, 0.12, 0.13) * (0.7 + 0.6 * fine), mix(vec3(0.07, 0.09, 0.05), vec3(0.11, 0.10, 0.07), tufts) * (0.7 + 0.6 * tex), moss);
-    // Gras mit Wellen, die der Wind über die Ebene treibt
-    float windWave = 0.82 + 0.18 * sin(dot(lp.xz, vec2(0.12, 0.07)) - t * 1.4 + fbm(lp.xz * 0.05) * 4.0);
-    albC = mix(vec3(0.32, 0.26, 0.18) * (0.7 + 0.6 * fine), mix(vec3(0.12, 0.30, 0.05), vec3(0.30, 0.36, 0.08), smoothstep(0.55, 0.8, tufts)) * (0.75 + 0.5 * tex) * windWave, moss);
-    albA *= 1.0 - wet * 0.5;
-    albC *= 1.0 - wet * 0.5;
+    // Gelände (GLSL_TERRAIN): Steilheit, Mulde oder Kamm und Flussnähe kommen aus dem Mesh (uv.x, uv.y, extra.z)
+    TerrainOut tg = terrainMat(vWorldPos, N, vUv.x, vExtra.z, vUv.y, length(fwidth(vWorldPos)), zw, glowMask, t);
+    base = tg.base; albA = tg.albA; albC = tg.albC; emissive += tg.emissive; wet = tg.wet; rough = tg.rough;
+    N = normalize(N + tg.nBend);
   } else if (matId == 2) {
     // Fels: dunkler Schiefer mit Schichtung, Moospolster oben, Flechtenpunkte
     float strata = 0.5 + 0.5 * sin(lp.y * 3.6 + tex * 5.0 + fine * 1.5);

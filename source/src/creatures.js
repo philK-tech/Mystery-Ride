@@ -315,7 +315,7 @@ function updateCreatures(camZ, t, sceneIdx, sceneT, cam) {
       const f = ease(st, 0.5, 4.2);
       const x = lerp(den.x, spot.x, f), z = lerp(den.z, spot.z, f) + zOff;
       // auf den letzten Schritten steigt der Wolf auf den Felsvorsprung
-      const y = lerp(terrainHeight(x, z) - 0.05, spot.y, ease(f, 0.75, 1.0));
+      const y = lerp(groundY(x, z) - 0.05, spot.y, ease(f, 0.75, 1.0));
       const g = take(creatureMeshes.wolf, [1.0, 0.65, 0.2]);
       g.fur = 0.045; g.shells = LOW_POWER ? 7 : 12;
       const yawOut = Math.atan2(-(spot.x - den.x), -(spot.z - den.z));
@@ -443,7 +443,7 @@ function updateCreatures(camZ, t, sceneIdx, sceneT, cam) {
         const x0 = riverCenterX(sc.z - 120) + sc.side * HERD_RIDGE, x1 = riverCenterX(sc.z + 40) + sc.side * HERD_RIDGE;
         const z0 = sc.z - 120, z1 = sc.z + 40;
         const x = lerp(x0, x1, p) + ox, z = lerp(z0, z1, p) + oz + zOff;
-        const y = terrainHeight(x, z) - 0.05;
+        const y = groundY(x, z) - 0.05;
         const g = take(creatureMeshes.herd, [0.32, 0.22, 0.14, 0]);
         if (g && !LOW_POWER) { g.fur = 0.035; g.shells = 5; }
         if (!g) break;
