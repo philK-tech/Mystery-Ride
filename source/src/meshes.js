@@ -1265,6 +1265,10 @@ function buildVaultGateMesh() {
     const bx = Math.cos(am) * rArch, by = (archH - rArch) + Math.sin(am) * rArch;
     const isKeystone = i === Math.floor(segs / 2);
     addBox(b, [bx, by, 0], [0.16, isKeystone ? 0.16 : 0.12, depth * 1.12], 0, am - Math.PI * 0.5, 36, isKeystone ? 0.4 : 0.0);
+    // Zwickel über dem Bogenstein bis zum Sturz füllen, sonst bleibt zwischen Bogen und Sturz ein Spalt
+    const xa = Math.cos(a0) * rArch, xb = Math.cos(a1) * rArch;
+    const yLow = (archH - rArch) + Math.max(Math.sin(a0), Math.sin(a1)) * rArch;   // über dem höheren Ende: ragt nicht in die Öffnung
+    if (archH - yLow > 0.005) addBox(b, [0.5 * (xa + xb), 0.5 * (yLow + archH) + 0.01, 0], [Math.abs(xb - xa) + 0.01, archH - yLow + 0.02, depth], 0, 0, 2, 0.0);
   }
   b.computeFacetedNormals();
   return b;

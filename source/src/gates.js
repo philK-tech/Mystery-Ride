@@ -54,7 +54,6 @@ function _buildVaultGateMeshes(hw) {
   const ironRust = [0.30, 0.17, 0.10];
   const woodCol = [0.24, 0.15, 0.09];
   const woodDark = [0.18, 0.11, 0.07];
-  const gapGlow = [0.22, 0.88, 0.85];
 
   // 1. Torbogen (vaultGate): Öffnung halbe Weite hw, Laibung bis y = 6.2, Rundbogen Scheitel y = 9.7, Tiefe z = -2.1 .. +2.1
   const archB = createGeometryBuilder();
@@ -131,22 +130,23 @@ function _buildVaultGateMeshes(hw) {
     // sideSign = -1: Scharnier bei x = 0 (im lokalen Koordinatensystem), Blatt erstreckt sich nach +x bis hw
     // sideSign = +1: Scharnier bei x = 0, Blatt erstreckt sich nach -x bis -hw
     const leafB = createGeometryBuilder();
-    const leafW = hw - 0.03;
+    const leafW = hw + 0.02;   // die Flügel greifen in der Mitte 4 cm übereinander: kein Lichtspalt
     const leafH = 6.25;
     const plankCount = 6;
     const pw = leafW / plankCount;
     for (let p = 0; p < plankCount; p++) {
       const px = -sideSign * (p + 0.5) * pw;
       const col = p % 2 === 0 ? woodCol : woodDark;
-      _gBox(leafB, [px, leafH * 0.5 - 0.1, 0], [pw * 0.96, leafH, 0.22], 0, 0, col);
+      _gBox(leafB, [px, leafH * 0.5 - 0.1, sideSign * 0.03], [pw * 1.01, leafH, 0.22], 0, 0, col);
     }
     // Oberer Bogenaufsatz des Torflügels (damit er geschlossen den Rundbogen teilweise füllt)
-    const archSteps = 6;
+    const archSteps = 16;
     for (let s = 0; s < archSteps; s++) {
       const u = (s + 0.5) / archSteps;
       const distFromHinge = u * leafW;
       const dxCenter = hw - distFromHinge; // Abstand von der Tormitte
-      const archTop = 6.15 + Math.sqrt(Math.max(0.0, 1.0 - Math.min(1.0, (dxCenter / hw) * (dxCenter / hw)))) * 3.45;
+      // Oberkante reicht 0,15 m in den Bogenstein hinein, damit am Rundbogen kein Licht durchscheint
+      const archTop = 6.3 + Math.sqrt(Math.max(0.0, 1.0 - Math.min(1.0, (dxCenter / hw) * (dxCenter / hw)))) * 3.55;
       const hSeg = Math.max(0.1, archTop - 6.1);
       const px = -sideSign * distFromHinge;
       _gBox(leafB, [px, 6.1 + hSeg * 0.5, 0], [leafW / archSteps * 0.98, hSeg, 0.20], 0, 0, s % 2 === 0 ? woodDark : woodCol);
@@ -172,9 +172,6 @@ function _buildVaultGateMeshes(hw) {
     _gBox(leafB, [handleX - 0.09, 2.08, 0.18], [0.05, 0.22, 0.05], 0, 0, ironDark);
     _gBox(leafB, [handleX + 0.09, 2.08, 0.18], [0.05, 0.22, 0.05], 0, 0, ironDark);
 
-    // Leuchtsaum an der inneren Spaltkante (türkis-violettes Licht vom Pilzwald)
-    const edgeX = -sideSign * (leafW + 0.01);
-    _gBox(leafB, [edgeX, 3.1, 0], [0.03, 6.2, 0.23], 0, 0, gapGlow, 1.0);
     leafB.computeFacetedNormals();
     return leafB;
   };

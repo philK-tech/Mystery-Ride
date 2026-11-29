@@ -671,6 +671,8 @@ uniform vec4 uBoat;      // x, z, Kurswinkel, 1 = Boot vorhanden
 uniform vec4 uPL[16];
 uniform vec2 uBoatScale; // Skalierung des Bootsmodells in x und z
 uniform vec2 uScreen;
+uniform float uDissolve;   // Verliesfiguren: 0 = ganz, 1 = aufgelöst (forgefig.js)
+uniform vec3 uDissolveCol; // Farbe des glühenden Auflösungsrands
 ` + GLSL_COMMON + GLSL_TERRAIN + `
 
 void main() {
@@ -1098,6 +1100,14 @@ void main() {
     ao = 1.0;
     emissive += c * vUv.x * 1.5 / max(emScale, 0.3);
     rough = 0.65;
+    if (uDissolve > 0.0) {
+      // Auflösen in Feuer bzw. Rauch: Rauschen im Ruheraum der Figur, von unten nach oben, mit glühendem Rand
+      float dn = fbm(vObjPos.xz * 6.0 + vObjPos.yy * 4.0) * 0.8 + clamp(vObjPos.y * 0.22, 0.0, 1.0) * 0.2;
+      if (dn < uDissolve) discard;
+      float edge = 1.0 - smoothstep(uDissolve, uDissolve + 0.07, dn);
+      emissive += uDissolveCol * edge * 6.0 / max(emScale, 0.3);
+      albA = albC = mix(albA, vec3(0.02), edge);
+    }
   } else if (matId == 23 || matId == 24) {
     if (uShell.y > 0.0) {
       // Fellschicht: einzelne Haare (Worley-Punkte im Ruheraum des Modells, damit sie bei jeder Pose am Körper haften).

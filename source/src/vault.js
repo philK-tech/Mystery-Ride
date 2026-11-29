@@ -84,7 +84,7 @@ function placeVaultProps(pushInst) {
   }
 }
 
-const _vault = { inited: false, reported: false, figs: null, heroTarget: [0, 0, 0], bossTarget: [0, 0, 0] };
+const _vault = { inited: false, reported: false, figs: null, howled: false };
 const _vx = (z, side, off) => riverCenterX(z) + side * (riverHalfWidth(z) + off);
 
 function _initVaultFigures() {
@@ -95,16 +95,17 @@ function _initVaultFigures() {
 
   // Positionen auf 0.88 m ab Ufer auf dem Steg (Mitte zwischen Kaimauer 0.71 m und Wand 1.60 m, Abstand zu Säulen bei 1.25 m und Wand bei 1.60 m)
   _vault.figs = {
-    skelGuardA: spawnForgeFigure("skeleton", { ...hidden, x: _vx(-170.5, -1, 0.88), y: 1.05, z: -170.5, yaw: Math.PI * 0.5 }),
-    skelGuardB: spawnForgeFigure("skeleton", { ...hidden, x: _vx(-177.2, -1, 0.88), y: 1.05, z: -177.2, yaw: Math.PI * 0.5 }),
+    // Szene 1: ein Skelett ohne Waffen tanzt auf dem Steg (3,5 m vor der Säule bei z -174)
+    skel: spawnForgeFigure("skeleton", { ...hidden, x: _vx(-170.5, -1, 0.88), y: 1.05, z: -170.5, yaw: Math.PI * 0.5, clip: "dance" }),
     cultist: spawnForgeFigure("cultist", { ...hidden, waterZ: zR, x: _vx(zR, 1, 3.1), y: 1.05, z: zR, yaw: -Math.PI * 0.5 }),
-    skelRitual: spawnForgeFigure("skeleton", { ...hidden, waterZ: zR, x: _vx(zR, 1, 1.95), y: -0.6, z: zR, yaw: -Math.PI * 0.5, clip: "rise" }),
-    wraith: spawnForgeFigure("wraith", { ...hidden, x: riverCenterX(-208), y: 0.45, z: -208, yaw: 0.0, clip: "rush" }),
+    // Szene 2: die Beschwörerin ruft den Höllenhund aus dem Boden der Nische
+    hellhound: spawnForgeFigure("hellhound", { ...hidden, waterZ: zR, x: _vx(zR, 1, 2.2), y: -1.2, z: zR, yaw: -Math.PI * 0.5, clip: "emerge" }),
+    wraith: spawnForgeFigure("wraith", { ...hidden, x: riverCenterX(-208), y: 1.4, z: -208, yaw: 0.0, clip: "rush" }),
     // Szene 4: Held und Boss auf dem Podest mit ~2.7 m Abstand, sicher entfernt von Säule (-232, +1.25) und Rückwand (+7.6)
     hero: spawnForgeFigure("hero", { ...hidden, waterZ: zD, x: _vx(-225.8, -1, 3.35), y: 1.4, z: -225.8, yaw: Math.atan2(-1.1, -2.5) }),
-    boss: spawnForgeFigure("boss", { ...hidden, waterZ: zD, x: _vx(-228.3, -1, 4.45), y: 1.4, z: -228.3, yaw: Math.atan2(1.1, 2.5) }),
-    hellhound: spawnForgeFigure("hellhound", { ...hidden, waterZ: zD, x: _vx(-230.2, -1, 2.6), y: 1.4, z: -230.2, yaw: Math.PI * 0.3 })
+    boss: spawnForgeFigure("boss", { ...hidden, waterZ: zD, x: _vx(-228.3, -1, 4.45), y: 1.4, z: -228.3, yaw: Math.atan2(1.1, 2.5) })
   };
+
 
   if (!_vault.reported && typeof vaultClearanceReport === "function") {
     _vault.reported = true;
@@ -127,64 +128,44 @@ function updateVault(ctx) {
   const f = _vault.figs;
   const inRange = (z) => { const d = aheadDist(z); return d <= 60.0 && d >= -20.0; };
 
-  // --- Szene 1: Wache der Toten (z ≈ -172, links) ---
+  // --- Szene 1: Der Tanz der Toten (z ≈ -172, links) ---
   {
-    f.skelGuardA.visible = inRange(-170.5);
-    f.skelGuardB.visible = inRange(-177.2);
+    f.skel.visible = inRange(-170.5);
+    _setClipOnce(f.skel, "g_dance", "dance", 0.3);
     if (scene === "vaultGuard") {
-      if (st < 2.2) {
-        _setClipOnce(f.skelGuardA, "g1_alert", "alert", 0.2);
-        cue("boneRattle", 0.3, -0.65);
-      } else if (st < 5.0) {
-        _setClipOnce(f.skelGuardA, "g1_look", "look", 0.25);
-        f.skelGuardA.lookAt = cam;
-        f.skelGuardA.yaw = Math.atan2(cam[0] - f.skelGuardA.x, cam[2] - f.skelGuardA.z);
-      } else {
-        _setClipOnce(f.skelGuardA, "g1_walk", "walk", 0.25, 1.05);
-        f.skelGuardA.lookAt = null;
-        // Geht nur bis z = -172.3 (bleibt mindestens 1.7 m vor der Säule bei z = -174)
-        const z = -170.5 - Math.min(1.0, (st - 5.0) / 6.0) * 1.8;
-        f.skelGuardA.z = z;
-        f.skelGuardA.x = _vx(z, -1, 0.88);
-        f.skelGuardA.yaw = Math.PI * 0.92;
-        cue("footstepStone", 5.2, -0.6);
-      }
-      if (st >= 8.2) {
-        _setClipOnce(f.skelGuardB, "g2_roar", "roar", 0.2);
-        cue("skeletonRoar", 8.3, -0.75);
-      } else {
-        _setClipOnce(f.skelGuardB, "g2_idle", "idle", 0.2);
-      }
-      focus(f.skelGuardA.x + 0.6, 2.05, f.skelGuardA.z);
-    } else if (aheadDist(-172) > 10.5) {
-      f.skelGuardA.z = -170.5;
-      f.skelGuardA.x = _vx(-170.5, -1, 0.88);
-      f.skelGuardA.yaw = Math.PI * 0.5;
-      _setClipOnce(f.skelGuardA, "g1_idle", "idle", 0.3);
-      _setClipOnce(f.skelGuardB, "g2_idle", "idle", 0.3);
+      f.skel.lookAt = st < 8.0 ? cam : null;
+      cue("boneRattle", 0.3, -0.65);
+      cue("boneRattle", 4.0, -0.65);
+      cue("boneRattle", 7.5, -0.65);
+      focus(f.skel.x + 0.6, 2.05, f.skel.z);
+    } else {
+      f.skel.lookAt = null;
     }
   }
 
-  // --- Szene 2: Das Ritual (z ≈ -190, rechts) ---
+  // --- Szene 2: Die Beschwörung (z ≈ -190, rechts) ---
   {
-    const zR = VAULT_RIT.z;
+    const zR = VAULT_RIT.z, dog = f.hellhound;
     f.cultist.visible = inRange(zR);
     if (scene === "vaultRitual") {
       const pulse = 0.85 + 0.15 * Math.sin(t * 7.0);
       if (st < 2.2) {
         _setClipOnce(f.cultist, "r_idle", "idle", 0.2);
         f.cultist.tint = VAULT_NORMAL_TINT;
-        f.skelRitual.visible = false;
+        dog.visible = false;
       } else if (st < 7.2) {
         _setClipOnce(f.cultist, "r_summon", "summon", 0.25);
         f.cultist.tint = VAULT_RITUAL_GREEN;
         cue("chant", 2.3, 0.7);
-        const u = Math.max(0.0, Math.min(1.0, (st - 2.6) / 3.2));
-        f.skelRitual.visible = st > 2.6;
-        f.skelRitual.y = -0.6 + u * u * (3.0 - 2.0 * u) * 1.65;
-        _setClipOnce(f.skelRitual, "r_skel_rise", "rise", 0.2, 0.95);
+        // der Hund steigt aus dem Boden der Nische, umweht von Rauch
+        const u = Math.max(0.0, Math.min(1.0, (st - 2.6) / 3.0));
+        dog.visible = st > 2.6;
+        dog.y = -1.2 + u * u * (3.0 - 2.0 * u) * 2.25;
+        _setClipOnce(dog, "r_dog_emerge", "emerge", 0.2);
+        if (st > 2.6 && st < 6.2 && Math.random() < 0.5) forgeFx("mist", dog.x, 1.15 + riverWaterY(zR), dog.z, 2, 0.7);
+        if (st > 2.6 && st < 6.2 && Math.random() < 0.3) forgeFx("ember", dog.x, 1.2 + riverWaterY(zR), dog.z, 1, 0.5);
         cue("boneRattle", 3.0, 0.65);
-        light(f.skelRitual.x, 1.9, zR, [0.25 * 3, 1.0 * 3, 0.5 * 3 * pulse], 8.5);
+        light(dog.x, 1.9, zR, [0.25 * 3, 1.0 * 3, 0.5 * 3 * pulse], 8.5);
       } else {
         if (st < 8.6) {
           _setClipOnce(f.cultist, "r_cast", "cast", 0.2);
@@ -193,61 +174,72 @@ function updateVault(ctx) {
           _setClipOnce(f.cultist, "r_alert", "alert", 0.25);
         }
         f.cultist.tint = VAULT_NORMAL_TINT;
-        f.skelRitual.visible = true;
-        f.skelRitual.y = 1.05;
-        if (f.skelRitual.clipDone()) _setClipOnce(f.skelRitual, "r_skel_idle", "idle", 0.25);
-        light(f.skelRitual.x, 1.8, zR, [0.2 * 2, 0.85 * 2, 0.45 * 2 * pulse], 6.0);
+        dog.visible = true;
+        dog.y = 1.05;
+        // der Höllenhund heult wie der Wolf im Nebelwald
+        if (st >= 7.6) _setClipOnce(dog, "r_dog_howl", "howl", 0.3);
+        if (st >= 7.9 && !_vault.howled) { _vault.howled = true; if (typeof playHowl === "function") playHowl(); }
+        light(dog.x, 1.8, zR, [0.9, 0.35, 0.08], 5.0);
       }
-      focus(f.skelRitual.x, 2.0, zR);
-    } else if (aheadDist(zR) > 14.5) {
-      f.cultist.tint = VAULT_NORMAL_TINT;
-      _setClipOnce(f.cultist, "r_idle0", "idle", 0.3);
-      f.skelRitual.visible = false;
-      f.skelRitual.y = -0.6;
+      focus(lerp(dog.x, f.cultist.x, 0.4), 1.9, zR);
     } else {
-      f.skelRitual.visible = inRange(zR);
-      f.skelRitual.y = 1.05;
+      _vault.howled = false;
+      if (aheadDist(zR) > 14.5) {
+        f.cultist.tint = VAULT_NORMAL_TINT;
+        _setClipOnce(f.cultist, "r_idle0", "idle", 0.3);
+        dog.visible = false;
+        dog.y = -1.2;
+        _setClipOnce(dog, "r_dog_wait", "emerge", 0.0);
+      } else {
+        dog.visible = inRange(zR);
+        dog.y = 1.05;
+        _setClipOnce(dog, "r_dog_idle", "idle", 0.3);
+      }
     }
   }
 
-  // --- Szene 3: Der Wraith (z ≈ -206) ---
+  // --- Szene 3: Der Wraith (z ≈ -206): stürmt heran, kreischt hoch über dem Bug und zerfällt zu Rauch ---
   {
-    f.wraith.visible = scene === "vaultWraith";
+    const w = f.wraith;
+    w.visible = scene === "vaultWraith" && w.dissolve < 1.0;
     if (scene === "vaultWraith") {
-      const zStart = -208.0, zRoar = cam[2] - 4.5;
+      // 10 m vor der Kamera: der Bug endet 6,5 m vor der Kamera und ragt bis 2,7 m über das Wasser
+      const zStart = -208.0, zRoar = cam[2] - 10.0;
       if (st < 4.2) {
-        const u = st / 4.2;
-        const zW = lerp(zStart, zRoar, u * u * (3.0 - 2.0 * u));
-        f.wraith.z = zW;
-        f.wraith.x = riverCenterX(zW) + Math.sin(st * 1.4) * 0.65;
-        f.wraith.y = 0.45 + Math.sin(st * 3.0) * 0.08;
-        f.wraith.yaw = 0.0;
-        _setClipOnce(f.wraith, "w_rush", "rush", 0.2, 1.1);
-        light(f.wraith.x, 1.2, f.wraith.z, [0.35, 0.6, 0.9], 6.0);
+        const u = st / 4.2, e = u * u * (3.0 - 2.0 * u);
+        const zW = lerp(zStart, zRoar, e);
+        w.z = zW;
+        w.x = riverCenterX(zW) + Math.sin(st * 1.4) * 0.65 * (1.0 - e);
+        w.y = lerp(1.4, 2.0, e) + Math.sin(st * 3.0) * 0.08;
+        w.yaw = 0.0;
+        w.dissolve = 0.0;
+        _setClipOnce(w, "w_rush", "rush", 0.2, 1.1);
+        light(w.x, w.y + 0.8, w.z, [0.35, 0.6, 0.9], 6.0);
       } else if (st < 5.7) {
-        f.wraith.z = zRoar;
-        f.wraith.x = riverCenterX(zRoar);
-        f.wraith.y = 0.50 + (st - 4.2) * 0.65;
-        f.wraith.yaw = 0.0;
-        _setClipOnce(f.wraith, "w_shriek", "shriek", 0.15);
+        w.z = zRoar;
+        w.x = riverCenterX(zRoar);
+        w.y = 2.0 + (st - 4.2) * 0.25;
+        w.yaw = 0.0;
+        _setClipOnce(w, "w_shriek", "shriek", 0.15);
         cue("wraithShriek", 4.25, 0.0);
         duck(0.25);
-        light(f.wraith.x, 1.8, f.wraith.z, [0.6, 1.0, 1.4], 9.0);
+        light(w.x, w.y + 1.3, w.z, [0.6, 1.0, 1.4], 9.0);
       } else {
-        const u = Math.min(1.0, (st - 5.7) / 2.2);
-        const zW = lerp(zRoar, cam[2] + 8.0, u);
-        f.wraith.z = zW;
-        f.wraith.x = riverCenterX(zW);
-        // Höhe >= 2.35 m über dem Wasser, damit selbst die tiefsten Mantelspitzen über dem Boot (y <= 1.3 m) bleiben
-        f.wraith.y = lerp(1.48, 2.38, smoothstep(0.0, 0.15, u)) + 0.45 * Math.sin(u * Math.PI);
-        f.wraith.yaw = 0.0;
-        f.wraith.visible = u < 1.0;
-        _setClipOnce(f.wraith, "w_pass", "rush", 0.2, 1.25);
+        // zerfällt von unten nach oben zu Rauch
+        const u = Math.min(1.0, (st - 5.7) / 1.8);
+        w.dissolve = u * 1.05;
+        w.dissolveColor = [0.35, 0.65, 0.9];
+        w.y = 2.37 + (st - 5.7) * 0.15;
         cue("wraithWhoosh", 5.8, 0.0);
-        duck(Math.min(1.0, 0.25 + Math.sin(Math.min(u * 1.4, 1.0) * Math.PI) * 0.75));
-        light(f.wraith.x, f.wraith.y + 0.8, f.wraith.z, [0.4, 0.7, 1.0], 7.0);
+        if (u < 1.0) {
+          const base = w.y + riverWaterY(w.z);
+          forgeFx("mist", w.x, base + 0.3 + u * 1.6, w.z, 4, 0.55);
+        }
+        light(w.x, w.y + 1.2, w.z, [0.4 * (1.0 - u), 0.7 * (1.0 - u), 1.0 * (1.0 - u)], 7.0);
       }
-      if (st < 6.2) focus(f.wraith.x, f.wraith.y + 1.2, f.wraith.z);
+      if (st < 7.6) focus(w.x, w.y + 1.3, w.z);
+    } else {
+      w.dissolve = 0.0;
     }
   }
 
@@ -255,93 +247,69 @@ function updateVault(ctx) {
   {
     const zD = VAULT_DUEL.z;
     const baseD = riverWaterY(zD);
-    f.hero.visible = f.boss.visible = inRange(zD);
-    f.hellhound.visible = inRange(zD) && f.hellhound.z > -238.5;
+    const boss = f.boss, hero = f.hero;
+    hero.visible = inRange(zD);
+    boss.visible = inRange(zD) && boss.dissolve < 1.0;
     const flash = (fig, k) => light(fig.x + 0.6, 2.6, fig.z, [1.0 * k, 0.75 * k, 0.35 * k], 6.5);
-
-    // Zielpunkte für strikeAt vorbereiten (keine Objektallokation)
-    _vault.heroTarget[0] = f.boss.x + 0.35;
-    _vault.heroTarget[1] = f.boss.y + baseD + 1.95;
-    _vault.heroTarget[2] = f.boss.z + 0.45;
-
-    _vault.bossTarget[0] = f.hero.x - 0.15;
-    _vault.bossTarget[1] = f.hero.y + baseD + 1.25;
-    _vault.bossTarget[2] = f.hero.z - 0.15;
 
     if (scene === "vaultDuel") {
       if (st < 2.0) {
-        f.hero.strikeAt = null;
-        f.boss.strikeAt = null;
-        _setClipOnce(f.boss, "d_boss_roar", "roar", 0.2);
-        _setClipOnce(f.hero, "d_hero_idle1", "idle", 0.2);
-        _setClipOnce(f.hellhound, "d_dog_look", "look", 0.2);
+        _setClipOnce(boss, "d_boss_roar", "roar", 0.2);
+        _setClipOnce(hero, "d_hero_idle1", "idle", 0.2);
         cue("bossRoar", 0.2, -0.75);
       } else if (st < 3.0) {
-        f.hero.strikeAt = _vault.heroTarget;
-        f.boss.strikeAt = null;
-        _setClipOnce(f.hero, "d_hero_a1", "attack1", 0.12);
-        _setClipOnce(f.boss, "d_boss_hit1", "hit", 0.12);
+        _setClipOnce(hero, "d_hero_a1", "attack1", 0.12);
+        _setClipOnce(boss, "d_boss_hit1", "hit", 0.12);
         cue("swordClash", 2.25, -0.7);
-        if (st < 2.5) flash(f.boss, 3);
+        if (st < 2.5) flash(boss, 3);
       } else if (st < 4.2) {
-        f.hero.strikeAt = _vault.heroTarget;
-        f.boss.strikeAt = _vault.bossTarget;
-        _setClipOnce(f.hero, "d_hero_a2", "attack2", 0.12);
-        _setClipOnce(f.boss, "d_boss_atk1", "attack", 0.15);
+        _setClipOnce(hero, "d_hero_a2", "attack2", 0.12);
+        _setClipOnce(boss, "d_boss_atk1", "attack", 0.15);
         cue("swordClash", 3.2, -0.7);
-        if (st < 3.5) flash(f.hero, 3);
+        if (st < 3.5) flash(hero, 3);
       } else if (st < 5.5) {
-        f.hero.strikeAt = _vault.heroTarget;
-        f.boss.strikeAt = null;
-        _setClipOnce(f.hero, "d_hero_a3", "attack3", 0.12);
-        _setClipOnce(f.boss, "d_boss_hit2", "hit", 0.12);
+        _setClipOnce(hero, "d_hero_a3", "attack3", 0.12);
+        _setClipOnce(boss, "d_boss_hit2", "hit", 0.12);
         cue("swordClash", 4.45, -0.7);
-        if (st < 4.8) flash(f.boss, 3);
+        if (st < 4.8) flash(boss, 3);
       } else if (st < 7.2) {
-        f.hero.strikeAt = _vault.heroTarget;
-        f.boss.strikeAt = null;
-        _setClipOnce(f.hero, "d_hero_h1", "heavy", 0.12);
-        _setClipOnce(f.boss, "d_boss_hit3", "hit", 0.12);
+        _setClipOnce(hero, "d_hero_h1", "heavy", 0.12);
+        _setClipOnce(boss, "d_boss_hit3", "hit", 0.12);
         cue("swordClash", 5.8, -0.75);
-        if (st < 6.2) flash(f.boss, 4);
+        if (st < 6.2) flash(boss, 4);
       } else if (st < 8.3) {
-        f.hero.strikeAt = null;
-        f.boss.strikeAt = _vault.bossTarget;
-        _setClipOnce(f.hero, "d_hero_block", "block", 0.15);
-        _setClipOnce(f.boss, "d_boss_atk2", "attack", 0.15);
+        _setClipOnce(hero, "d_hero_block", "block", 0.15);
+        _setClipOnce(boss, "d_boss_atk2", "attack", 0.15);
         cue("bossRoar", 7.3, -0.75);
       } else if (st < 9.6) {
-        f.hero.strikeAt = _vault.heroTarget;
-        f.boss.strikeAt = null;
-        _setClipOnce(f.hero, "d_hero_h2", "heavy", 0.12);
-        _setClipOnce(f.boss, "d_boss_hit4", "hit", 0.12);
+        _setClipOnce(hero, "d_hero_h2", "heavy", 0.12);
+        _setClipOnce(boss, "d_boss_hit4", "hit", 0.12);
         cue("swordClash", 8.6, -0.75);
-        if (st < 9.0) flash(f.boss, 4);
+        if (st < 9.0) flash(boss, 4);
       } else {
-        f.hero.strikeAt = null;
-        f.boss.strikeAt = null;
-        _setClipOnce(f.boss, "d_boss_death", "death", 0.15);
-        _setClipOnce(f.hero, "d_hero_stand", "victory", 0.35);
-        _setClipOnce(f.hellhound, "d_dog_run", "run", 0.15, 1.35);
+        // der Boss bäumt sich nach hinten auf und vergeht in Feuer und Rauch
+        _setClipOnce(boss, "d_boss_death", "death", 0.15);
+        _setClipOnce(hero, "d_hero_stand", "victory", 0.35);
         cue("bossFall", 9.75, -0.75);
-        cue("hellhoundWhine", 9.85, -0.65);
-        const k = Math.min(1.0, Math.max(0.0, (st - 9.6) / 1.3));
-        f.hellhound.z = lerp(-230.2, -231.0, k);
-        f.hellhound.x = _vx(f.hellhound.z, -1, lerp(2.6, 6.8, k));
-        f.hellhound.yaw = -Math.PI * 0.5 - 0.15;
-        if (k >= 1.0) f.hellhound.z = -240.0;
+        const u = Math.max(0.0, Math.min(1.0, (st - 10.6) / 2.4));
+        boss.dissolve = u * 1.05;
+        boss.dissolveColor = [1.0, 0.42, 0.08];
+        if (st > 10.3 && u < 1.0) {
+          const by = boss.y + baseD;
+          for (let i = 0; i < 3; i++) {
+            const h = (0.2 + Math.random() * 0.75) * 4.2 * Math.min(1.0, u + 0.25);
+            forgeFx("fire", boss.x, by + h, boss.z, 1, 0.9);
+          }
+          forgeFx("ember", boss.x, by + 1.5 + Math.random() * 2.5, boss.z, 2, 0.9);
+          if (Math.random() < 0.6) forgeFx("smoke", boss.x, by + 2.0 + u * 2.0, boss.z, 1, 0.8);
+        }
+        if (st > 10.3) light(boss.x, 2.8, boss.z, [3.0 * (1.0 - u * 0.7), 1.3 * (1.0 - u * 0.7), 0.3], 9.0);
       }
-      focus(lerp(f.hero.x, f.boss.x, 0.5) + 0.3, 2.8, lerp(f.hero.z, f.boss.z, 0.5));
+      focus(lerp(hero.x, boss.x, 0.5) + 0.3, 2.8, lerp(hero.z, boss.z, 0.5));
     } else if (aheadDist(zD) > 14.0) {
-      f.hero.strikeAt = null;
-      f.boss.strikeAt = null;
-      f.hellhound.z = -230.2;
-      f.hellhound.x = _vx(-230.2, -1, 2.6);
-      f.hellhound.y = 1.4;
-      f.hellhound.yaw = Math.PI * 0.3;
-      _setClipOnce(f.boss, "d_boss_idle0", "idle", 0.3);
-      _setClipOnce(f.hero, "d_hero_idle0", "idle", 0.3);
-      _setClipOnce(f.hellhound, "d_dog_idle0", "idle", 0.3);
+      boss.dissolve = 0.0;
+      _setClipOnce(boss, "d_boss_idle0", "idle", 0.3);
+      _setClipOnce(hero, "d_hero_idle0", "idle", 0.3);
     }
   }
 }
