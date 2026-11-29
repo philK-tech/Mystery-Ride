@@ -95,15 +95,15 @@ function _initVaultFigures() {
 
   // Positionen auf 0.88 m ab Ufer auf dem Steg (Mitte zwischen Kaimauer 0.71 m und Wand 1.60 m, Abstand zu Säulen bei 1.25 m und Wand bei 1.60 m)
   _vault.figs = {
-    skelGuardA: spawnProcFigure("skeleton", { ...hidden, x: _vx(-170.5, -1, 0.88), y: 1.05, z: -170.5, yaw: Math.PI * 0.5 }),
-    skelGuardB: spawnProcFigure("skeleton", { ...hidden, x: _vx(-177.2, -1, 0.88), y: 1.05, z: -177.2, yaw: Math.PI * 0.5 }),
-    cultist: spawnProcFigure("cultist", { ...hidden, waterZ: zR, x: _vx(zR, 1, 3.1), y: 1.05, z: zR, yaw: -Math.PI * 0.5 }),
-    skelRitual: spawnProcFigure("skeleton", { ...hidden, waterZ: zR, x: _vx(zR, 1, 1.95), y: -0.6, z: zR, yaw: -Math.PI * 0.5, clip: "rise" }),
-    wraith: spawnProcFigure("wraith", { ...hidden, x: riverCenterX(-208), y: 0.45, z: -208, yaw: 0.0, clip: "rush" }),
+    skelGuardA: spawnForgeFigure("skeleton", { ...hidden, x: _vx(-170.5, -1, 0.88), y: 1.05, z: -170.5, yaw: Math.PI * 0.5 }),
+    skelGuardB: spawnForgeFigure("skeleton", { ...hidden, x: _vx(-177.2, -1, 0.88), y: 1.05, z: -177.2, yaw: Math.PI * 0.5 }),
+    cultist: spawnForgeFigure("cultist", { ...hidden, waterZ: zR, x: _vx(zR, 1, 3.1), y: 1.05, z: zR, yaw: -Math.PI * 0.5 }),
+    skelRitual: spawnForgeFigure("skeleton", { ...hidden, waterZ: zR, x: _vx(zR, 1, 1.95), y: -0.6, z: zR, yaw: -Math.PI * 0.5, clip: "rise" }),
+    wraith: spawnForgeFigure("wraith", { ...hidden, x: riverCenterX(-208), y: 0.45, z: -208, yaw: 0.0, clip: "rush" }),
     // Szene 4: Held und Boss auf dem Podest mit ~2.7 m Abstand, sicher entfernt von Säule (-232, +1.25) und Rückwand (+7.6)
-    hero: spawnProcFigure("hero", { ...hidden, waterZ: zD, x: _vx(-225.8, -1, 3.35), y: 1.4, z: -225.8, yaw: Math.atan2(-1.1, -2.5) }),
-    boss: spawnProcFigure("boss", { ...hidden, waterZ: zD, x: _vx(-228.3, -1, 4.45), y: 1.4, z: -228.3, yaw: Math.atan2(1.1, 2.5) }),
-    hellhound: spawnProcFigure("hellhound", { ...hidden, waterZ: zD, x: _vx(-230.2, -1, 2.6), y: 1.4, z: -230.2, yaw: Math.PI * 0.3 })
+    hero: spawnForgeFigure("hero", { ...hidden, waterZ: zD, x: _vx(-225.8, -1, 3.35), y: 1.4, z: -225.8, yaw: Math.atan2(-1.1, -2.5) }),
+    boss: spawnForgeFigure("boss", { ...hidden, waterZ: zD, x: _vx(-228.3, -1, 4.45), y: 1.4, z: -228.3, yaw: Math.atan2(1.1, 2.5) }),
+    hellhound: spawnForgeFigure("hellhound", { ...hidden, waterZ: zD, x: _vx(-230.2, -1, 2.6), y: 1.4, z: -230.2, yaw: Math.PI * 0.3 })
   };
 
   if (!_vault.reported && typeof vaultClearanceReport === "function") {
