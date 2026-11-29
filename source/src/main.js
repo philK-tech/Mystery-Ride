@@ -372,6 +372,9 @@ function drawScene(pass) {
     gl.drawArrays(gl.POINTS, 0, world.cloudCount);
   }
   // Staubwolken mit normaler Mischung (verdecken, statt aufzuhellen)
+  // Rauch, Feuer und Glut der Verliesszenen (forgefig.js)
+  drawForgeFx(vp, cam, viewH);
+
   if (!pass.reflect && dustCount > 0) {
     const su = progDust.u;
     gl.useProgram(progDust.prog);
@@ -449,6 +452,7 @@ function render(now) {
   gatherPointLights(camEye, t);
   updateProcFigures(dt, camEye);
   updateForgeFigures(dt, camEye);
+  updateForgeFx(dt);
   updateAudio(camZone, sceneGrowl);
 
   // Blick: sanftes Umherschauen, dazu Hinwenden zu Tieren und Sehenswürdigkeiten

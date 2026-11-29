@@ -19,7 +19,7 @@ Alienworld ist eine prozedurale Bootsfahrt in WebGL2 ohne Bibliotheken. Alles en
 - Die Strecke ist eine Schleife der Länge `LOOP_LENGTH = 480` (`math.js`). Die Welt wird bei −L, 0 und +L dreimal gezeichnet (`updateCopies`), damit der Übergang nahtlos ist.
 - Der Fluss schlängelt sich: `riverCenterX(z)`, `riverHalfWidth(z)` (etwa 5,6 bis 8,8). Gelände: `terrainHeight(x, z)`. Wasser liegt bei y = 0.
 - Zonen (je 160 Einheiten, weiche Übergänge von ±14):
-  - A „Finsterer Nebelwald“: z 0 bis −160, Nacht, Mond `SUN_A`/`MOON_A`, Schloss `CASTLE` bei z −150 rechts
+  - A „Finsterer Nebelwald“: z 0 bis −160, Nacht, Mond `SUN_A`/`MOON_A`, Schloss `CASTLE` auf dem Felsen über dem Verliestor (z −168), der Fluss biegt davor nach rechts in den Felsen
   - B „Wald der Riesenpilze“: z −160 bis −320, Biolumineszenz
   - C „Ebene der Schwebefelsen“: z −320 bis −480, Tag
   - `zoneWeights(z)` gibt es identisch in JS (`math.js`) und GLSL (`GLSL_ZONE` in `shaders.js`). `camZone` ist die Gewichtung an der Kamera, `zoneMix(a, b, c)` mischt Werte danach (Belichtung, Bloom-Schwelle).
@@ -59,11 +59,14 @@ f.x = ...; f.y = ...; f.yaw = ...; f.visible = ...; f.tint = [r, g, b, 1];
 - Größen: Held 1,85 m, Skelett 1,87 m, Beschwörerin 1,79 m, Wraith 2,04 m (schwebt, Fetzen bis zum Boden), Höllenhund 1,05 m (Ohren 1,12 m), Boss 4,26 m.
 - Clips:
   - hero: idle, attack1, attack2, attack3, heavy, block, victory, death
-  - skeleton: idle, walk, alert, look, roar, rise, death
+  - skeleton (ohne Waffen): idle, dance, alert, look
   - cultist: idle, summon, cast, alert
   - wraith: idle, rush, shriek
-  - boss: idle, roar, attack, hit, death
-  - hellhound: idle, look, roar, run
+  - boss: idle, roar, attack, hit, death (bäumt sich nach hinten auf)
+  - hellhound: idle, emerge, howl, look, roar, run
+- `f.dissolve = 0..1` löst eine Figur auf (Rauschen im Ruheraum, von unten nach oben, glühender Rand in `f.dissolveColor`).
+- `forgeFx(kind, x, y, z, n, spread)` erzeugt Rauch (`smoke`, bläulich `mist`), Feuer (`fire`) und Glut (`ember`); y in Weltkoordinaten. Rauch deckt ab, Feuer leuchtet additiv.
+- Szenen: ein tanzendes Skelett ohne Waffen; die Beschwörerin ruft den Höllenhund aus dem Boden der Nische, er heult wie der Wolf; der Wraith kreischt 10 m vor der Kamera über dem Bug und zerfällt zu Rauch; im Duell bäumt sich der Boss nach hinten auf und vergeht in Feuer und Rauch.
 - Gezeichnet wird mit eigenem Skinning-Shader (bis 64 Knochen, Umhänge und Röcke sind als Knochen mitgebacken) und `FS_OPAQUE`, Material 40: Grundfarbe im Vertex, Leuchtmaske im Alpha, `tint` färbt zusätzlich.
 - Neu backen (im Repository Creature-Forge): `node tools/vault-figures/figures/build.mjs` und `node tools/vault-figures/bake-mystery-ride.mjs <Pfad zu source/assets/forge>`, danach `node source/build.mjs`.
 - Freiraum prüfen: `node source/tools/forge-figures/check.mjs` wertet jeden Vertex aller benutzten Clips an den Plätzen aus `vault.js` gegen Wände, Gewölbe, Nische, Podest, Säulen, Boden und Boot aus und zählt Berührungen im Duell. Erwartet: „0 Verstöße.“

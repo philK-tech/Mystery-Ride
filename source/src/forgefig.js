@@ -6,6 +6,7 @@
 // Gleiche Bedienung wie spawnProcFigure (procfig.js):
 //   const f = spawnForgeFigure('skeleton', { x, y, z, yaw, waterZ, clip: 'idle', tint, visible });
 //   f.play('alert', 0.25, 1.0); f.clipDone(); f.lookAt = [x, y, z] | null;
+//   f.dissolve = 0..1 löst die Figur auf (Farbe des glühenden Rands: f.dissolveColor)
 // y ist die Höhe der Fußsohlen über dem Wasser bei waterZ (bzw. z), wie bei den prozeduralen Figuren.
 
 const FORGE_FIGURE_ASSETS = {
@@ -151,6 +152,7 @@ function spawnForgeFigure(name, o = {}) {
     radius: size[0] * scale, top: size[1] * scale,
     ready: false, fig: null, clip: o.clip || "idle", clipNames: [],
     t: 0, prev: null, pt: 0, fade: 0, fadeDur: 0, speed: 1, headYaw: 0,
+    dissolve: 0, dissolveColor: [1.0, 0.45, 0.1],
     bones: new Float32Array(192 * 4),
     play(clip, fade = 0.2, speed = 1) {
       if (this.fig && !this.fig.clips[clip]) return false;
@@ -286,13 +288,15 @@ function drawForgeFigures(pass, vp, cam) {
   gl.uniform2f(u.uScreen, canvas.width, canvas.height);
   gl.uniform3f(u.uOffset, 0, 0, 0);
   for (const f of _FF_FIGS) {
-    if (!f.visible || !f.fig) continue;
+    if (!f.visible || !f.fig || f.dissolve >= 1.0) continue;
     _ffPosV[0] = f.x;
     _ffPosV[1] = f.y + riverWaterY(f.waterZ !== undefined ? f.waterZ : f.z);
     _ffPosV[2] = f.z;
     Mat4.compose(_ffModel, _ffPosV, f.yaw, 0, 0, [f.scale, f.scale, f.scale]);
     gl.uniformMatrix4fv(u.uModel, false, _ffModel);
     gl.uniform4fv(u.uTint, f.tint);
+    gl.uniform1f(u.uDissolve, f.dissolve);
+    gl.uniform3fv(u.uDissolveCol, f.dissolveColor);
     gl.uniform3fv(u.uQMin, f.fig.qmin);
     gl.uniform3fv(u.uQSize, f.fig.qsize);
     gl.uniform4fv(u.uBones, f.bones);
@@ -301,4 +305,108 @@ function drawForgeFigures(pass, vp, cam) {
   }
   gl.bindVertexArray(null);
   gl.useProgram(progOpaque.prog);
+}
+
+// --- Rauch, Feuer und Glut für die Verliesszenen ---
+// forgeFx(kind, x, y, z, n, spread): y in Weltkoordinaten. kind: "smoke", "mist" (bläulicher Rauch), "fire", "ember".
+// Rauch deckt ab (vormultipliziertes Alpha), Feuer und Glut leuchten additiv.
+const VS_FORGE_FX = `#version 300 es
+precision highp float;
+layout(location = 0) in vec4 aPosSize;
+layout(location = 1) in vec4 aColor;    // vormultipliziert: rgb * a, a (0 = rein additiv)
+uniform mat4 uViewProj;
+uniform vec3 uCamPos;
+uniform float uViewH;
+out vec4 vColor;
+void main() {
+  float dist = length(aPosSize.xyz - uCamPos);
+  vColor = aColor;
+  gl_Position = uViewProj * vec4(aPosSize.xyz, 1.0);
+  gl_PointSize = clamp(aPosSize.w * uViewH / max(dist, 0.5), 1.0, 384.0);
+}`;
+const FS_FORGE_FX = `#version 300 es
+precision highp float;
+in vec4 vColor;
+out vec4 fragColor;
+void main() {
+  vec2 p = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(p, p);
+  if (r2 > 1.0) discard;
+  float k = (1.0 - r2) * (1.0 - r2);
+  fragColor = vColor * k;
+}`;
+const _FFX_MAX = 900;
+const _ffx = { list: [], data: new Float32Array(_FFX_MAX * 8), vao: null, buf: null, prog: null };
+
+function forgeFx(kind, x, y, z, n, spread = 0.3) {
+  for (let i = 0; i < n && _ffx.list.length < _FFX_MAX; i++) {
+    const a = Math.random() * 6.2832, r = Math.sqrt(Math.random()) * spread;
+    const p = { kind, x: x + Math.cos(a) * r, y: y + (Math.random() - 0.5) * spread * 0.6, z: z + Math.sin(a) * r, vx: 0, vy: 0, vz: 0, age: 0, life: 1, seed: Math.random() };
+    if (kind === "fire") { p.vy = 1.6 + Math.random() * 1.8; p.vx = (Math.random() - 0.5) * 0.6; p.vz = (Math.random() - 0.5) * 0.6; p.life = 0.5 + Math.random() * 0.6; }
+    else if (kind === "ember") { p.vy = 0.8 + Math.random() * 2.2; p.vx = (Math.random() - 0.5) * 1.6; p.vz = (Math.random() - 0.5) * 1.6; p.life = 1.0 + Math.random() * 1.2; }
+    else { p.vy = 0.35 + Math.random() * 0.6; p.vx = (Math.random() - 0.5) * 0.5; p.vz = (Math.random() - 0.5) * 0.5; p.life = 2.2 + Math.random() * 1.8; }
+    _ffx.list.push(p);
+  }
+}
+
+function updateForgeFx(dt) {
+  const d = Math.max(0, Math.min(0.1, dt || 0));
+  const L = _ffx.list;
+  for (let i = L.length - 1; i >= 0; i--) {
+    const p = L[i];
+    p.age += d;
+    if (p.age >= p.life) { L[i] = L[L.length - 1]; L.pop(); continue; }
+    const drag = p.kind === "ember" ? 0.4 : 1.2;
+    p.vx -= p.vx * drag * d; p.vz -= p.vz * drag * d;
+    if (p.kind === "ember") p.vy -= 1.2 * d;
+    p.x += p.vx * d; p.y += p.vy * d; p.z += p.vz * d;
+  }
+}
+
+function drawForgeFx(vp, cam, viewH) {
+  const L = _ffx.list;
+  if (!L.length) return;
+  if (!_ffx.prog) {
+    _ffx.prog = createProgram(gl, VS_FORGE_FX, FS_FORGE_FX);
+    _ffx.vao = gl.createVertexArray();
+    gl.bindVertexArray(_ffx.vao);
+    _ffx.buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, _ffx.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, _ffx.data.byteLength, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+    gl.bindVertexArray(null);
+  }
+  const D = _ffx.data;
+  for (let i = 0; i < L.length; i++) {
+    const p = L[i], u = p.age / p.life, o = i * 8;
+    let size, r, g, b, a, k;
+    if (p.kind === "fire") {
+      size = 0.55 * (1.0 - u * 0.7); k = (1.0 - u) * 2.6;
+      r = 1.0 * k; g = (0.6 - 0.4 * u) * k; b = 0.12 * (1.0 - u) * k; a = 0.0;
+    } else if (p.kind === "ember") {
+      size = 0.07; k = (1.0 - u) * 3.0;
+      r = 1.0 * k; g = 0.45 * k; b = 0.08 * k; a = 0.0;
+    } else {
+      const mist = p.kind === "mist";
+      size = (mist ? 0.5 : 0.6) + u * (mist ? 1.4 : 2.0);
+      a = 0.42 * Math.sin(Math.min(1.0, u * 3.0) * 1.5708) * (1.0 - u);
+      const c = mist ? [0.30, 0.40, 0.50] : [0.20, 0.19, 0.20];
+      r = c[0] * a; g = c[1] * a; b = c[2] * a;
+    }
+    D[o] = p.x; D[o + 1] = p.y; D[o + 2] = p.z; D[o + 3] = size;
+    D[o + 4] = r; D[o + 5] = g; D[o + 6] = b; D[o + 7] = a;
+  }
+  const u = _ffx.prog.u;
+  gl.useProgram(_ffx.prog.prog);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.uniformMatrix4fv(u.uViewProj, false, vp);
+  gl.uniform3fv(u.uCamPos, cam);
+  gl.uniform1f(u.uViewH, viewH);
+  gl.bindVertexArray(_ffx.vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, _ffx.buf);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, D.subarray(0, L.length * 8));
+  gl.drawArrays(gl.POINTS, 0, L.length);
+  gl.bindVertexArray(null);
+  gl.blendFunc(gl.ONE, gl.ONE);
 }

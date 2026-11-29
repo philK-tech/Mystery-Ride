@@ -1251,6 +1251,8 @@ function collectProcFigureDraws(take) {
 function vaultClearanceReport() {
   if (typeof _initVaultFigures === "function") _initVaultFigures();
   const violations = [];
+  // Das Verlies nutzt die Creature-Forge-Figuren (forgefig.js); deren Prüfung: tools/forge-figures/check.mjs
+  if (!_vault.figs || !Object.values(_vault.figs).some((fig) => fig && fig._spec)) return violations;
   const pillarsZ = [-174, -194, -214, -232];
 
   // Figuren und ihre verwendeten Clips/Positionen im Verlies

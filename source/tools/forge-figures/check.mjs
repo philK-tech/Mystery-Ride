@@ -80,17 +80,17 @@ function* vertices(fig, M, place, step = 2) {
 const vx = (z, side, off) => riverCenterX(z) + side * (riverHalfWidth(z) + off);
 const zR = -190, zD = -226;
 const at = (z, side, off, y, yaw, extra = {}) => ({ x: vx(z, side, off), y, z, yaw, ...extra });
+// Boot: Bug 6,5 m vor der Kamera, Bugspitze bis 2,7 m über dem Wasser, halbe Breite 1,1 m.
+// Der Wraith kreischt 10 m vor der Kamera; geprüft wird er dort, wo die Kamera ihm am nächsten kommt.
+const CAM_Z_SHRIEK = -195.0;
 const CASES = [
-  ['skelGuardA', 'skeleton', ['idle', 'alert', 'look'], [at(-170.5, -1, 0.88, 1.05, Math.PI * 0.5)]],
-  ['skelGuardA walk', 'skeleton', ['walk'], [at(-170.5, -1, 0.88, 1.05, Math.PI * 0.92), at(-172.3, -1, 0.88, 1.05, Math.PI * 0.92)]],
-  ['skelGuardB', 'skeleton', ['idle', 'roar'], [at(-177.2, -1, 0.88, 1.05, Math.PI * 0.5)]],
+  ['skel', 'skeleton', ['dance', 'idle'], [at(-170.5, -1, 0.88, 1.05, Math.PI * 0.5)]],
   ['cultist', 'cultist', ['idle', 'summon', 'cast', 'alert'], [at(zR, 1, 3.1, 1.05, -Math.PI * 0.5, { waterZ: zR })]],
-  ['skelRitual', 'skeleton', ['rise', 'idle'], [at(zR, 1, 1.95, 1.05, -Math.PI * 0.5, { waterZ: zR })]],
-  ['wraith', 'wraith', ['rush', 'shriek'], [{ x: riverCenterX(-208), y: 0.45, z: -208, yaw: 0 }]],
-  ['wraithPass', 'wraith', ['rush'], [{ x: riverCenterX(-202), y: 2.35, z: -202, yaw: 0, boat: true }]],
+  ['hellhound', 'hellhound', ['howl', 'idle', 'look'], [at(zR, 1, 2.2, 1.05, -Math.PI * 0.5, { waterZ: zR })]],
+  ['hellhound emerge', 'hellhound', ['emerge'], [at(zR, 1, 2.2, 1.05, -Math.PI * 0.5, { waterZ: zR, noFloor: true })]],
+  ['wraith', 'wraith', ['rush', 'shriek'], [{ x: riverCenterX(-208), y: 1.4, z: -208, yaw: 0 }, { x: riverCenterX(CAM_Z_SHRIEK - 10), y: 2.0, z: CAM_Z_SHRIEK - 10, yaw: 0, boat: CAM_Z_SHRIEK }]],
   ['hero', 'hero', ['idle', 'attack1', 'attack2', 'attack3', 'heavy', 'block', 'victory'], [at(-225.8, -1, 3.35, 1.4, Math.atan2(-1.1, -2.5), { waterZ: zD })]],
-  ['boss', 'boss', ['idle', 'roar', 'attack', 'hit', 'death'], [at(-228.3, -1, 4.45, 1.4, Math.atan2(1.1, 2.5), { waterZ: zD })]],
-  ['hellhound', 'hellhound', ['idle', 'look', 'roar', 'run'], [at(-230.2, -1, 2.6, 1.4, Math.PI * 0.3, { waterZ: zD }), at(-231.0, -1, 6.8, 1.4, Math.PI * 0.3, { waterZ: zD })]]
+  ['boss', 'boss', ['idle', 'roar', 'attack', 'hit', 'death'], [at(-228.3, -1, 4.45, 1.4, Math.atan2(1.1, 2.5), { waterZ: zD })]]
 ];
 const pillarsZ = [-174, -194, -214, -232];
 const figs = {};
@@ -130,9 +130,13 @@ for (const [name, figName, clipNames, places] of CASES) {
             }
           }
           // Boden: Teile unter der Standfläche (ausser beim Aufsteigen aus dem Boden)
-          if (name !== 'skelRitual' && !name.startsWith('wraith')) note(key('Boden'), floor - sy - 0.02);
+          if (!place.noFloor && !name.startsWith('wraith')) note(key('Boden'), floor - sy - 0.02);
           // Kante zum Wasser: Figuren auf dem Steg / Podest ragen nicht über die Kaimauer (hw + 0.71) hinaus nach unten
-          if (place.boat && Math.abs(relX) < 1.9 && sy < 1.3 + riverWaterY(sz)) note(key('Boot'), 1.3 + riverWaterY(sz) - sy);
+          if (place.boat !== undefined) {
+            // Boot als Kasten: von 0,8 m hinter der Kamera bis zur Bugspitze 6,5 m davor, 1,1 m halbe Breite, bis 2,7 m hoch, plus 0,3 m Abstand
+            const ahead = place.boat - sz;
+            if (ahead > -0.8 && ahead < 6.5 + 0.3 && Math.abs(relX) < 1.1 + 0.3) note(key('Boot'), 2.7 + 0.3 + riverWaterY(sz) - sy);
+          }
         }
       }
     }

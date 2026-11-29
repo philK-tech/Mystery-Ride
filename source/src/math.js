@@ -43,9 +43,10 @@ function wrapZ(z) {
 function riverBaseX(z) {
   return Math.sin(z * KZ * 2.0) * 7.5 + Math.cos(z * KZ) * 4.2 + Math.sin(z * KZ * 3.0 + 1.3) * 1.6;
 }
-// Abzweig unter die Burg: am Schloss biegt der Fluss nach rechts in den Schlossfelsen ab (Kurve vor dem Tor bei z -160),
-// läuft im Verlies gerade und kehrt erst im Pilzwald auf seinen alten Lauf zurück (Strecke als Abstand vom Start)
-const VAULT_BEND = 16.0;
+// Abzweig unter die Burg: vor dem Schlossfelsen biegt der Fluss deutlich nach rechts ab und fährt durch das Tor
+// in den Felsen, auf dem die Burg steht (Kurve vor dem Tor bei z -160). Er läuft im Verlies gerade und kehrt erst
+// im Pilzwald auf seinen alten Lauf zurück (Strecke als Abstand vom Start)
+const VAULT_BEND = 24.0;
 function vaultBend(z) {
   const d = -wrapZ(z);
   return smoothstep(112.0, 155.0, d) * (1.0 - smoothstep(240.0, 287.0, d));   // vor dem Tor gerade, damit man auf das Gatter zufährt
@@ -238,11 +239,13 @@ const Mat4 = {
   }
 };
 
-// Das Schloss auf seinem Felsen am Ende des Nebelwalds
+// Das Schloss auf seinem Felsen am Ende des Nebelwalds: es steht oben auf der Felswand des Verliestors (18 m hoch,
+// bei z -160), genau über dem Anfang des Verlieses. Der Felsen beginnt über dem Gewölbe (Scheitel 10,5 m, Wände 11,5 m),
+// deshalb ist er von innen nicht zu sehen.
 const CASTLE = (() => {
-  const z = -150, side = 1;
-  const x = riverBaseX(z) + side * (riverHalfWidth(z) + 25.0);   // ohne den Abzweig, 6 m weiter rechts: der Fluss läuft am Fuß des Schlossfelsens ins Tor
-  const gy = terrainHeight(x, z);
+  const z = -168, side = 1;
+  const x = riverCenterX(z);
+  const gy = 14.0;
   return { x, z, side, gy, rockH: 16.0, top: gy - 2.0 + 16.0 * 0.93 + 28.0 };
 })();
 
